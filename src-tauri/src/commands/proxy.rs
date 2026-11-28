@@ -226,6 +226,62 @@ pub async fn get_model_keep_alive_status(
         .await
 }
 
+/// Explicit UI action only; the draft is used without saving any configuration.
+#[tauri::command]
+pub async fn start_model_latency_probe(
+    state: tauri::State<'_, AppState>,
+    app_type: String,
+    provider: crate::provider::Provider,
+    model: String,
+    timeout_seconds: u32,
+    on_progress: tauri::ipc::Channel<crate::proxy::keep_alive::latency::ModelLatencyProbeProgress>,
+) -> Result<String, String> {
+    let app = AppType::from_str(&app_type).map_err(|_| "unsupported_app".to_string())?;
+    crate::proxy::keep_alive::latency::start(
+        state.proxy_service.model_probe_state().await,
+        app, provider, model, timeout_seconds,
+        move |progress| on_progress.send(progress).is_ok(),
+    )
+}
+
+#[tauri::command]
+pub fn cancel_model_latency_probe(batch_id: String) {
+    crate::proxy::keep_alive::latency::cancel(&batch_id);
+}
+
+#[tauri::command]
+pub async fn fetch_model_probe_models(
+    state: tauri::State<'_, AppState>,
+    app_type: String,
+    provider: crate::provider::Provider,
+) -> Result<Vec<crate::services::model_fetch::FetchedModel>, String> {
+    let app = AppType::from_str(&app_type).map_err(|_| "unsupported_app".to_string())?;
+    crate::proxy::keep_alive::models::fetch(
+        state.proxy_service.model_probe_state().await,
+        app,
+        provider,
+    ).await
+}
+
+#[tauri::command]
+pub async fn start_model_fingerprint_probe(
+    state: tauri::State<'_, AppState>,
+    app_type: String,
+    provider: crate::provider::Provider,
+    model: String,
+    timeout_seconds: u32,
+    challenges: Vec<crate::proxy::keep_alive::fingerprint::Challenge>,
+    keep_client_identity: bool,
+    on_progress: tauri::ipc::Channel<crate::proxy::keep_alive::fingerprint::FingerprintProgress>,
+) -> Result<String, String> {
+    let app = AppType::from_str(&app_type).map_err(|_| "unsupported_app".to_string())?;
+    crate::proxy::keep_alive::fingerprint::start(
+        state.proxy_service.model_probe_state().await,
+        app, provider, model, timeout_seconds, challenges, keep_client_identity,
+        move |progress| on_progress.send(progress).is_ok(),
+    )
+}
+
 // ==================== Global & Per-App Config ====================
 
 /// 获取全局代理配置

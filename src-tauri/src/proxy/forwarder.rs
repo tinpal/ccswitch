@@ -1690,7 +1690,11 @@ impl RequestForwarder {
                         .map_err(|error| {
                             ProxyError::AuthError(format!("Codex OAuth 账号解析失败: {error}"))
                         })?;
-                    let session_matches = match codex_bearer_access_token(headers) {
+                    let session_matches = if let Some(probe_auth) = extensions.get::<super::keep_alive::auth::CodexProbeAuth>() {
+                        // An explicit local probe resolves its selected account directly;
+                        // it is independent of the account loaded by a conversation.
+                        probe_auth.managed_account_id.as_deref() == Some(local_account_id.as_str())
+                    } else { match codex_bearer_access_token(headers) {
                         Some(access_token) => {
                             crate::codex_config::codex_live_auth_matches_managed_request(
                                 &local_account_id,
@@ -1701,7 +1705,7 @@ impl RequestForwarder {
                             })?
                         }
                         None => false,
-                    };
+                    }};
                     (Some(chatgpt_account_id), Some(session_matches))
                 }
                 None => (None, None),
@@ -2471,7 +2475,9 @@ impl RequestForwarder {
         let native_client_request = native_template.is_some();
         let minimal_client_request =
             native_template.is_some_and(|request| request.use_minimal_prompt);
-        if minimal_client_request {
+        if let Some(prompt) = native_template.and_then(|request| request.fingerprint_prompt.as_deref()) {
+            super::keep_alive::fingerprint_prompt(&mut filtered_body, prompt, native_template.is_some_and(|request| request.fingerprint_keep_identity));
+        } else if minimal_client_request {
             // Minimize again after provider transformations, keeping only a
             // recognized native client identity and the short user prompt.
             super::keep_alive::minimize_prompt(&mut filtered_body);

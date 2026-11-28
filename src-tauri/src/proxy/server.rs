@@ -312,6 +312,10 @@ impl ProxyServer {
         status
     }
 
+    pub(crate) fn model_probe_state(&self) -> ProxyState {
+        self.state.clone()
+    }
+
     pub fn model_keep_alive_status(
         &self,
         app: &str,

@@ -2,18 +2,25 @@
 //! Provider model rows are the source of truth; no conversation is replayed here.
 
 mod client_templates;
+pub(crate) mod auth;
 mod fixed_templates;
+pub(crate) mod fingerprint;
+pub(crate) mod latency;
+pub(crate) mod models;
 mod probe;
 mod prompt;
 mod response;
 
 pub(super) use prompt::minimize_prompt;
+pub(super) use prompt::fingerprint_prompt;
 
 /// In-process provenance. A network client cannot opt into background template
 /// handling by sending a header.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct NativeClientRequest {
     pub use_minimal_prompt: bool,
+    pub fingerprint_prompt: Option<String>,
+    pub fingerprint_keep_identity: bool,
 }
 
 use super::server::ProxyState;
@@ -578,6 +585,7 @@ async fn attempt(
             spec.config.use_minimal_prompt,
             &status,
             &response_meta,
+            None,
         ),
     )
     .await

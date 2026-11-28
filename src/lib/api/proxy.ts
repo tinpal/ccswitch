@@ -1,4 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Provider } from "@/types";
+import type { ModelTraceChallenge } from "@/lib/modelTrace/types";
 import type {
   RouteSwitchResult,
   ProxyStatus,
@@ -8,6 +10,7 @@ import type {
   AppProxyConfig,
   AggregationRetryConfig,
   ModelKeepAliveStatus,
+  ModelLatencyProbeProgress,
   ProxyStack,
   ProxyStackNotice,
   CodexDaemonRestartOutcome,
@@ -16,6 +19,57 @@ import type {
 } from "@/types/proxy";
 
 export const proxyApi = {
+  async startModelFingerprintProbe(
+    appType: "claude" | "codex",
+    provider: Provider,
+    model: string,
+    timeoutSeconds: number,
+    challenges: ModelTraceChallenge[],
+    keepClientIdentity: boolean,
+    onProgress: (progress: ModelLatencyProbeProgress) => void,
+  ): Promise<string> {
+    const channel = new Channel<ModelLatencyProbeProgress>();
+    channel.onmessage = onProgress;
+    return invoke("start_model_fingerprint_probe", {
+      appType,
+      provider,
+      model,
+      timeoutSeconds,
+      challenges,
+      keepClientIdentity,
+      onProgress: channel,
+    });
+  },
+
+  async startModelLatencyProbe(
+    appType: "claude" | "codex",
+    provider: Provider,
+    model: string,
+    timeoutSeconds: number,
+    onProgress: (progress: ModelLatencyProbeProgress) => void,
+  ): Promise<string> {
+    const channel = new Channel<ModelLatencyProbeProgress>();
+    channel.onmessage = onProgress;
+    return invoke("start_model_latency_probe", {
+      appType,
+      provider,
+      model,
+      timeoutSeconds,
+      onProgress: channel,
+    });
+  },
+
+  async cancelModelLatencyProbe(batchId: string): Promise<void> {
+    return invoke("cancel_model_latency_probe", { batchId });
+  },
+
+  async fetchModelProbeModels(
+    appType: "claude" | "codex",
+    provider: Provider,
+  ): Promise<import("@/lib/api/model-fetch").FetchedModel[]> {
+    return invoke("fetch_model_probe_models", { appType, provider });
+  },
+
   async getModelKeepAliveStatus(
     appType: "claude" | "codex",
     providerId: string,

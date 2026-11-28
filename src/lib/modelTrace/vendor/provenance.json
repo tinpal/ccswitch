@@ -1,0 +1,35 @@
+{
+  "sourceUrl": "https://github.com/xqy2006/ModelTrace",
+  "sourceCommit": "09a0ae5009d943aa6cb5dd3c914b83b7e70826ac",
+  "license": "MIT",
+  "builtAt": "2026-11-25T10:14:26.665189+00:00",
+  "models": [
+    "gpt-5.4",
+    "gpt-5.5",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+    "gpt-6-astra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "claude-haiku-4-5-20251001",
+    "claude-sonnet-4-6",
+    "claude-sonnet-5",
+    "claude-opus-4-6",
+    "claude-opus-4-7",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5"
+  ],
+  "upstreamSHA256": {
+    "fingerprint-core.js": "76be98d8bcc0f2d442c7f34400836970557ea116dbabdc8aabcae04335cb776f",
+    "challenge-browser.js": "4b24363d89903faf424f069a1bee7324b3f1752c34b1e628b288e4dd571af695",
+    "unified_bank.json": "a41605dec778f8bcc755c3581e60d418c77fce135dbbe32fed3b9bca8a941ca2"
+  }
+}

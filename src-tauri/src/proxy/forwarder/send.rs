@@ -84,6 +84,9 @@ impl RequestForwarder {
             for (key, value) in &headers {
                 request = request.header(key, value);
             }
+            if let Some(timing) = extensions.get::<crate::proxy::keep_alive::latency::ProbeRequestTiming>() {
+                timing.mark_sent();
+            }
             let send = request.body(body_bytes).send();
             let send_result = if request_is_streaming {
                 let header_deadline =
@@ -107,6 +110,9 @@ impl RequestForwarder {
             let uri: http::Uri = url.parse().map_err(|e| {
                 ProxyError::ForwardFailed(format!("Invalid upstream URL ({target_for_log}): {e}"))
             })?;
+            if let Some(timing) = extensions.get::<crate::proxy::keep_alive::latency::ProbeRequestTiming>() {
+                timing.mark_sent();
+            }
             let send = crate::proxy::hyper_client::send_request(
                 uri,
                 target_for_log,

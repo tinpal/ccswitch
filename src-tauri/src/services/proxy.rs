@@ -421,6 +421,19 @@ impl ProxyService {
     // ==================== 原有方法 ====================
 
     /// 获取服务器状态
+    pub(crate) async fn model_probe_state(&self) -> crate::proxy::server::ProxyState {
+        if let Some(server) = self.server.read().await.as_ref() {
+            return server.model_probe_state();
+        }
+        // Manual probes also work when the proxy is stopped. Construct shared
+        // forwarding state without starting a listener or changing app mode.
+        ProxyServer::new(
+            ProxyConfig::default(),
+            self.db.clone(),
+            self.app_handle.read().await.clone(),
+        ).model_probe_state()
+    }
+
     pub async fn model_keep_alive_status(
         &self,
         app: &str,

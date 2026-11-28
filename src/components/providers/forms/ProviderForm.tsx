@@ -27,6 +27,7 @@ import {
 } from "@/utils/claudeEditorOverlay";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import type {
+  Provider,
   ProviderCategory,
   ProviderMeta,
   ClaudeApiFormat,
@@ -1466,6 +1467,100 @@ function ProviderFormFull({
 
   const shouldApplyLocalProxyRequestOverrides =
     (appId === "claude" || appId === "codex") && category !== "official";
+
+  const getModelProbeProvider = (): Provider => {
+    // Snapshot the current editor only when clicked; no save or mode switch.
+    // The probe owns its body and always uses the minimal template.
+    const overrides = buildLocalProxyRequestOverrides(
+      localProxyHeadersOverride,
+      "",
+    );
+    if (overrides.error) throw new Error("configuration_error");
+    let settingsConfig: Provider["settingsConfig"];
+    try {
+      settingsConfig =
+        appId === "codex"
+          ? {
+              auth: JSON.parse(codexAuth || "{}"),
+              config: codexConfig ?? "",
+              modelCatalog: {
+                models: normalizeCodexCatalogModelsForSave(codexCatalogModels),
+              },
+            }
+          : JSON.parse(form.getValues("settingsConfig") || "{}");
+      if (
+        !settingsConfig ||
+        typeof settingsConfig !== "object" ||
+        Array.isArray(settingsConfig)
+      ) {
+        throw new Error("configuration_error");
+      }
+    } catch {
+      throw new Error("configuration_error");
+    }
+    const providerType = isCopilotProvider
+      ? "github_copilot"
+      : isClaudeCodexOauthProvider || isCodexOfficialManagedOauthBound
+        ? "codex_oauth"
+        : isXaiOauthProvider
+          ? "xai_oauth"
+          : undefined;
+    const accountId =
+      providerType === "github_copilot"
+        ? selectedGitHubAccountId
+        : providerType === "codex_oauth"
+          ? selectedCodexAccountId
+          : selectedXaiAccountId;
+    return {
+      id: providerId ?? "model-latency-probe",
+      name: form.getValues("name") || "Model latency probe",
+      category,
+      settingsConfig,
+      meta: {
+        ...initialData?.meta,
+        providerType,
+        authBinding: providerType
+          ? {
+              source: "managed_account",
+              authProvider: providerType,
+              accountId: accountId ?? undefined,
+            }
+          : undefined,
+        githubAccountId: isCopilotProvider
+          ? (selectedGitHubAccountId ?? undefined)
+          : undefined,
+        apiFormat: isCopilotProvider
+          ? undefined
+          : isXaiOauthProvider
+            ? "openai_responses"
+            : appId === "claude"
+              ? localApiFormat
+              : localCodexApiFormat,
+        apiKeyField:
+          appId === "claude" ? localApiKeyField : localCodexAnthropicAuthField,
+        codexCopilotApiFormat,
+        isFullUrl: localIsFullUrl,
+        customUserAgent: customUserAgent.trim() || undefined,
+        localProxyRequestOverrides: overrides.overrides,
+        impersonateClaudeCode:
+          appId === "codex" && localCodexImpersonateClaudeCode,
+        codexFastMode: isClaudeCodexOauthProvider ? codexFastMode : undefined,
+        codexChatReasoning:
+          appId === "codex" && isCodexChatFormat
+            ? normalizeCodexChatReasoningForSave(codexChatReasoning)
+            : undefined,
+        promptCacheRouting,
+        claudeReasoningEffort:
+          appId === "claude" && claudeReasoningEffort !== "auto"
+            ? claudeReasoningEffort
+            : undefined,
+        stackModels:
+          appId === "claude"
+            ? normalizeClaudeStackModels(shownClaudeStackRows)
+            : undefined,
+      },
+    };
+  };
 
   const handleSubmit = async (values: ProviderFormData) => {
     const keepAliveModels =
@@ -3002,6 +3097,7 @@ function ProviderFormFull({
           {appId === "claude" && (
             <ClaudeFormFields
               providerId={providerId}
+              getModelProbeProvider={getModelProbeProvider}
               shouldShowApiKey={
                 (category !== "cloud_provider" ||
                   hasApiKeyField(form.getValues("settingsConfig"), "claude")) &&
@@ -3103,6 +3199,7 @@ function ProviderFormFull({
           {appId === "codex" && (
             <CodexFormFields
               providerId={providerId}
+              getModelProbeProvider={getModelProbeProvider}
               isCopilotPreset={isCopilotProvider}
               isCopilotAuthenticated={isCopilotAuthenticated}
               selectedGitHubAccountId={selectedGitHubAccountId}

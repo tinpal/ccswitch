@@ -68,6 +68,7 @@ import {
   type ClaudeReasoningEffortChoice,
 } from "./ClaudeReasoningEffortField";
 import type {
+  Provider,
   ProviderCategory,
   ClaudeApiFormat,
   ClaudeApiKeyField,
@@ -91,6 +92,7 @@ interface EndpointCandidate {
 
 interface ClaudeFormFieldsProps {
   providerId?: string;
+  getModelProbeProvider?: () => Provider;
   // API Key
   shouldShowApiKey: boolean;
   apiKey: string;
@@ -205,6 +207,7 @@ function keepEmpty<T>(prev: T[]): T[] {
 
 export function ClaudeFormFields({
   providerId,
+  getModelProbeProvider,
   shouldShowApiKey,
   apiKey,
   onApiKeyChange,
@@ -1115,6 +1118,7 @@ export function ClaudeFormFields({
         {onStackModelRowsChange && (
           <ClaudeStackModelsField
             providerId={providerId}
+            getModelProbeProvider={getModelProbeProvider}
             rows={stackModelRows}
             onRowsChange={onStackModelRowsChange}
             fetchedModels={stackFetchedModels}

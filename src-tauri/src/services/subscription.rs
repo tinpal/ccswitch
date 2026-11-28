@@ -255,7 +255,7 @@ fn read_claude_credentials_from_file() -> (Option<String>, CredentialStatus, Opt
 }
 
 /// 解析 Claude 凭据 JSON（Keychain 和文件共用）
-fn parse_claude_credentials_json(
+pub(crate) fn parse_claude_credentials_json(
     content: &str,
 ) -> (Option<String>, CredentialStatus, Option<String>) {
     let parsed: serde_json::Value = match serde_json::from_str(content) {

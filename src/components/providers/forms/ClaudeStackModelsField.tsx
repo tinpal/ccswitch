@@ -8,10 +8,12 @@ import { FormLabel } from "@/components/ui/form";
 import { ImeSafeInput } from "@/components/ui/ime-safe-input";
 import { Input } from "@/components/ui/input";
 import type { FetchedModel } from "@/lib/api/model-fetch";
-import type { ClaudeStackModel } from "@/types";
+import type { ClaudeStackModel, Provider } from "@/types";
 import { useModelKeepAliveStatus } from "@/lib/query/proxy";
 import { modelKeepAliveConfig } from "@/lib/modelKeepAlive";
 import { ModelKeepAliveField } from "./ModelKeepAliveField";
+import { ModelLatencyProbeButton } from "./ModelLatencyProbeButton";
+import { ModelFingerprintProbeButton } from "./ModelFingerprintProbeButton";
 import {
   FetchedModelPicker,
   type FetchedModelSelection,
@@ -102,6 +104,7 @@ export function claudeStackModelsFromEnv(
 
 interface ClaudeStackModelsFieldProps {
   providerId?: string;
+  getModelProbeProvider?: () => Provider;
   rows: ClaudeStackModelRow[];
   onRowsChange: (rows: ClaudeStackModelRow[]) => void;
   /** 从上游取到的模型：批量勾选和每行的下拉都用它。 */
@@ -118,6 +121,7 @@ interface ClaudeStackModelsFieldProps {
  */
 export function ClaudeStackModelsField({
   providerId,
+  getModelProbeProvider,
   rows,
   onRowsChange,
   fetchedModels,
@@ -202,7 +206,7 @@ export function ClaudeStackModelsField({
         </p>
       ) : (
         <div className="space-y-2">
-          <div className="hidden grid-cols-[1fr_minmax(0,1fr)_64px_36px] gap-2 px-1 text-xs font-medium text-fg-2 md:grid">
+          <div className="hidden grid-cols-[1fr_minmax(0,1fr)_64px_212px] gap-2 px-1 text-xs font-medium text-fg-2 md:grid">
             <span>
               {t("providerForm.modelDisplayNameLabel", {
                 defaultValue: "显示名称",
@@ -223,7 +227,7 @@ export function ClaudeStackModelsField({
             return (
               <div
                 key={row.rowId}
-                className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_minmax(0,1fr)_64px_36px]"
+                className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_minmax(0,1fr)_64px_212px]"
               >
                 <ImeSafeInput
                   value={row.displayName ?? ""}
@@ -277,22 +281,39 @@ export function ClaudeStackModelsField({
                   />
                   {t("providerForm.modelOneMLabel", { defaultValue: "1M" })}
                 </label>
-                <HoverTip content={t("common.delete")}>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() =>
-                      onRowsChange(
-                        rows.filter((other) => other.rowId !== row.rowId),
-                      )
+                <div className="flex items-start gap-1">
+                  <HoverTip content={t("common.delete")}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() =>
+                        onRowsChange(
+                          rows.filter((other) => other.rowId !== row.rowId),
+                        )
+                      }
+                      aria-label={t("common.delete")}
+                      className="h-9 w-9 text-fg-2 hover:text-destructive"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </HoverTip>
+                  <ModelLatencyProbeButton
+                    appType="claude"
+                    providerId={providerId}
+                    model={modelBase}
+                    getProvider={getModelProbeProvider}
+                    timeoutSeconds={
+                      modelKeepAliveConfig(row.keepAlive).timeoutSeconds
                     }
-                    aria-label={t("common.delete")}
-                    className="h-9 w-9 text-fg-2 hover:text-destructive"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </HoverTip>
+                  />
+                  <ModelFingerprintProbeButton
+                    appType="claude"
+                    model={modelBase}
+                    keepAlive={row.keepAlive}
+                    getProvider={getModelProbeProvider}
+                  />
+                </div>
                 <ModelKeepAliveField
                   model={modelBase}
                   value={row.keepAlive}

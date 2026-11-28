@@ -320,6 +320,26 @@ pub(crate) fn predicted_auth_file(
     Ok(file_after(&auth_plan, live.as_ref()))
 }
 
+/// Read the login selected by an official card for an explicit model probe.
+/// Uses the same file/keychain/stash selection as switching, without switching.
+pub(crate) fn official_probe_login(
+    db: &Database,
+    provider: &Provider,
+) -> Result<Option<Value>, AppError> {
+    let (auth_plan, live) = predicted_auth(
+        db,
+        &Owner::None,
+        &Target::Direct(Some(provider)),
+        &Prepared::default(),
+    )?;
+    Ok(login_after(
+        &auth_plan,
+        live.as_ref(),
+        &read_config_text(),
+        codex_official_models::keychain_login,
+    ))
+}
+
 /// 操作之后的 `auth.json`（没有文件为 `None`）。
 fn file_after(auth_plan: &AuthPlan, live: Option<&Value>) -> Option<Value> {
     match &auth_plan.auth {

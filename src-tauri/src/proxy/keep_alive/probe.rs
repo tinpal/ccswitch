@@ -37,9 +37,8 @@ impl ProbeError {
             ProxyError::UpstreamError { status, .. } => {
                 Self::new("upstream_http_error", Some(status))
             }
-            ProxyError::AuthError(_) | ProxyError::CodexOfficialLoginPaused => {
-                Self::new("authentication_error", None)
-            }
+            ProxyError::CodexOfficialLoginPaused => Self::new("official_login_paused", None),
+            ProxyError::AuthError(_) => Self::new("authentication_error", None),
             ProxyError::ConfigError(_)
             | ProxyError::NoAvailableProvider
             | ProxyError::NoProvidersConfigured => Self::new("configuration_error", None),
@@ -61,7 +60,38 @@ pub(super) async fn request(
     use_minimal_prompt: bool,
     status: &SharedStatus,
     response_meta: &crate::proxy::upstream_errors::UpstreamResponseMeta,
+    timing: Option<&super::latency::ProbeRequestTiming>,
 ) -> Result<u16, ProbeError> {
+    request_with_prompt(
+        state,
+        app,
+        provider,
+        model,
+        timeout,
+        use_minimal_prompt,
+        status,
+        response_meta,
+        timing,
+        None,
+        false,
+    )
+    .await
+    .map(|(status, _)| status)
+}
+
+pub(super) async fn request_with_prompt(
+    state: &ProxyState,
+    app: &AppType,
+    provider: &Provider,
+    model: &str,
+    timeout: u32,
+    use_minimal_prompt: bool,
+    status: &SharedStatus,
+    response_meta: &crate::proxy::upstream_errors::UpstreamResponseMeta,
+    timing: Option<&super::latency::ProbeRequestTiming>,
+    fingerprint: Option<&str>,
+    fingerprint_keep_identity: bool,
+) -> Result<(u16, String), ProbeError> {
     let request_model = if matches!(app, AppType::Claude) {
         crate::mode::stack::claude_models("", provider)
             .into_iter()
@@ -79,11 +109,19 @@ pub(super) async fn request(
         AppType::Codex => ClientKind::Codex,
         _ => return Err(ProbeError::new("unsupported_app", None)),
     };
-    let bearer = provider
-        .settings_config
-        .pointer("/env/ANTHROPIC_AUTH_TOKEN")
-        .and_then(Value::as_str)
-        .is_some_and(|value| !value.is_empty());
+    let login = super::auth::resolve(state, app, provider)
+        .await
+        .map_err(|code| ProbeError::new(code, None))?;
+    let claude_login = login
+        .as_ref()
+        .is_some_and(|login| login.kind == super::auth::LoginKind::Claude);
+    let fingerprint_keep_identity = fingerprint_keep_identity || claude_login;
+    let bearer = claude_login
+        || provider
+            .settings_config
+            .pointer("/env/ANTHROPIC_AUTH_TOKEN")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty());
     update(status, |s| {
         s.reason = Some("preparing_client_template".into())
     });
@@ -93,7 +131,10 @@ pub(super) async fn request(
         .prepare(client, &request_model, bearer, use_minimal_prompt, timeout)
         .await;
     update(status, |s| s.reason = None);
-    let native = native.map_err(|code| ProbeError::new(code, None))?;
+    let mut native = native.map_err(|code| ProbeError::new(code, None))?;
+    if let Some(prompt) = fingerprint {
+        super::prompt::fingerprint_prompt(&mut native.body, prompt, fingerprint_keep_identity);
+    }
     update(status, |s| {
         s.client_user_agent = native
             .headers
@@ -141,8 +182,25 @@ pub(super) async fn request(
         meta.max_output_tokens = None;
     }
     let mut extensions = Extensions::new();
-    extensions.insert(NativeClientRequest { use_minimal_prompt });
+    if let Some(login) = &login {
+        login
+            .apply(
+                &mut probe_provider,
+                &mut native.headers,
+                &mut native.body,
+                &mut extensions,
+            )
+            .map_err(|code| ProbeError::new(code, None))?;
+    }
+    extensions.insert(NativeClientRequest {
+        use_minimal_prompt,
+        fingerprint_prompt: fingerprint.map(str::to_owned),
+        fingerprint_keep_identity,
+    });
     extensions.insert(response_meta.clone());
+    if let Some(timing) = timing {
+        extensions.insert(timing.clone());
+    }
     let response = forwarder
         .forward_keep_alive(
             app,
@@ -153,7 +211,13 @@ pub(super) async fn request(
             &extensions,
         )
         .await
-        .map_err(ProbeError::from_proxy)?;
+        .map_err(|error| {
+            let mut error = ProbeError::from_proxy(error);
+            if let (Some(login), Some(detail)) = (&login, &mut error.detail) {
+                *detail = login.redact(detail);
+            }
+            error
+        })?;
     let http_status = response.status().as_u16();
     let encoding = get_content_encoding(response.headers());
     let is_sse = response
@@ -161,11 +225,21 @@ pub(super) async fn request(
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.to_ascii_lowercase().contains("text/event-stream"));
-    super::response::validate_response(http_status, encoding, is_sse, response.bytes_stream())
-        .await
-        .map_err(|error| {
-            let mut result = ProbeError::new(error.code, error.http_status);
-            result.detail = error.body;
-            result
-        })
+    super::response::read_complete_response(
+        http_status,
+        encoding,
+        is_sse,
+        response.bytes_stream(),
+        fingerprint.is_some(),
+    )
+    .await
+    .map_err(|error| {
+        let mut result = ProbeError::new(error.code, error.http_status);
+        result.detail = error.body.map(|body| {
+            login
+                .as_ref()
+                .map_or_else(|| body.clone(), |login| login.redact(&body))
+        });
+        result
+    })
 }

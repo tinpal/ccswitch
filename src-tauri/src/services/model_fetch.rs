@@ -163,6 +163,14 @@ pub async fn fetch_models(
         let status = response.status();
 
         if status.is_success() {
+            if response.headers().get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()).is_some_and(|v| v.to_ascii_lowercase().contains("text/html"))
+            {
+                let page = response.text().await.unwrap_or_default();
+                return Err(if page.contains("aliyun_waf_") || page.contains("aliyunCaptcha")
+                    || page.contains("/cdn-cgi/challenge-platform/")
+                { "upstream_security_challenge" } else { "unexpected_html_response" }.into());
+            }
             let resp: ModelsResponse = response
                 .json()
                 .await

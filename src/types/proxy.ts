@@ -1,5 +1,29 @@
 import type { RetryDelayConfig } from "@/lib/retryDelay";
 import type { ModelKeepAliveConfig } from "@/types";
+import type {
+  ModelTraceOutput,
+  ModelTraceResult,
+} from "@/lib/modelTrace/types";
+
+export interface ModelLatencyProbeProgress {
+  phase: "running" | "completed" | "cancelled" | "error";
+  currentRequest: number;
+  completedRequests: number;
+  totalRequests: number;
+  totalLatencyMs: number;
+  requestLatenciesMs: number[];
+  error: string | null;
+  httpStatus: number | null;
+  outputs?: ModelTraceOutput[];
+  fingerprint?: ModelTraceResult;
+  attemptedRequests?: number;
+  maxAttempts?: number;
+  attemptErrors?: Array<{
+    attempt: number;
+    code: string;
+    httpStatus: number | null;
+  }>;
+}
 
 export interface ModelKeepAliveStatus {
   appType: "claude" | "codex";

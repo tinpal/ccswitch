@@ -71,6 +71,8 @@ import EndpointSpeedTest from "./EndpointSpeedTest";
 import { useModelKeepAliveStatus } from "@/lib/query/proxy";
 import { modelKeepAliveConfig } from "@/lib/modelKeepAlive";
 import { ModelKeepAliveField } from "./ModelKeepAliveField";
+import { ModelLatencyProbeButton } from "./ModelLatencyProbeButton";
+import { ModelFingerprintProbeButton } from "./ModelFingerprintProbeButton";
 import { CodexOAuthSection } from "./CodexOAuthSection";
 import { CopilotAuthSection } from "./CopilotAuthSection";
 import {
@@ -118,6 +120,7 @@ import {
 import { normalizeEnabledCodexChatEffortParam } from "./helpers/codexChatReasoning";
 import { stripClaudeOneMMarker } from "./hooks/useModelState";
 import type {
+  Provider,
   ClaudeApiKeyField,
   CodexApiFormat,
   CodexCopilotApiFormat,
@@ -165,6 +168,7 @@ export function resolveCopilotReportedPromptLimit(
 interface CodexFormFieldsProps {
   appId?: AppId;
   providerId?: string;
+  getModelProbeProvider?: () => Provider;
   isCopilotPreset?: boolean;
   isCopilotAuthenticated?: boolean;
   selectedGitHubAccountId?: string | null;
@@ -655,6 +659,7 @@ function ReasoningLevelsEditor({
 export function CodexFormFields({
   appId = "codex",
   providerId,
+  getModelProbeProvider,
   isCopilotPreset,
   isCopilotAuthenticated,
   selectedGitHubAccountId,
@@ -1836,11 +1841,21 @@ export function CodexFormFields({
     </>
   );
 
+  const catalogGridColumns =
+    appId === "codex" && getModelProbeProvider
+      ? "md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_140px_minmax(0,1fr)_212px]"
+      : "md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_140px_minmax(0,1fr)_36px]";
+
   // 模型映射 / 模型列表的行。
   const renderCatalogRows = () => (
     <div className="space-y-2">
       {/* 列头：md+ 显示 */}
-      <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,1fr)_140px_minmax(0,1fr)_36px] gap-2 pe-1 ps-6 text-xs font-medium text-fg-2 md:grid">
+      <div
+        className={cn(
+          "hidden gap-2 pe-1 ps-6 text-xs font-medium text-fg-2 md:grid",
+          catalogGridColumns,
+        )}
+      >
         <span>
           {t("codexConfig.catalogColumnDisplay", {
             defaultValue: "菜单显示名",
@@ -1881,7 +1896,9 @@ export function CodexFormFields({
                 id={row.rowId}
                 canDrag={catalogRows.length > 1}
               >
-                <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_140px_minmax(0,1fr)_36px]">
+                <div
+                  className={cn("grid grid-cols-1 gap-2", catalogGridColumns)}
+                >
                   <Input
                     value={row.displayName ?? ""}
                     onChange={(event) =>
@@ -1955,20 +1972,43 @@ export function CodexFormFields({
                       })
                     }
                   />
-                  <HoverTip
-                    content={t("common.delete", { defaultValue: "删除" })}
-                  >
-                    <Button
-                      aria-label={t("common.delete", { defaultValue: "删除" })}
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="text-fg-2 hover:text-destructive"
-                      onClick={() => handleRemoveCatalogRow(index)}
+                  <div className="flex items-start gap-1">
+                    <HoverTip
+                      content={t("common.delete", { defaultValue: "删除" })}
                     >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </HoverTip>
+                      <Button
+                        aria-label={t("common.delete", {
+                          defaultValue: "删除",
+                        })}
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="text-fg-2 hover:text-destructive"
+                        onClick={() => handleRemoveCatalogRow(index)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </HoverTip>
+                    {appId === "codex" && getModelProbeProvider && (
+                      <>
+                        <ModelLatencyProbeButton
+                          appType="codex"
+                          providerId={providerId}
+                          model={row.model}
+                          getProvider={getModelProbeProvider}
+                          timeoutSeconds={
+                            modelKeepAliveConfig(row.keepAlive).timeoutSeconds
+                          }
+                        />
+                        <ModelFingerprintProbeButton
+                          appType="codex"
+                          model={row.model}
+                          keepAlive={row.keepAlive}
+                          getProvider={getModelProbeProvider}
+                        />
+                      </>
+                    )}
+                  </div>
                   <GptContextWindowHint
                     modelId={row.model}
                     contextWindow={row.contextWindow}

@@ -23,23 +23,36 @@ pub(super) struct ProbeError {
 }
 impl ProbeError {
     fn new(code: &'static str, http_status: Option<u16>) -> Self {
-        Self { code, http_status, body: None }
+        Self {
+            code,
+            http_status,
+            body: None,
+        }
     }
 
     fn with_body(mut self, body: &str) -> Self {
-        let mut end = body.len().min(crate::proxy::upstream_errors::MAX_ERROR_CAPTURE_BYTES);
-        while !body.is_char_boundary(end) { end -= 1; }
-        self.body = Some(body[..end].to_string());
+        let mut end = body
+            .len()
+            .min(crate::proxy::upstream_errors::MAX_ERROR_CAPTURE_BYTES);
+        while !body.is_char_boundary(end) {
+            end -= 1;
+        }
+        let mut captured = body[..end].to_string();
+        if end < body.len() {
+            captured.push_str("\n[response capture truncated]");
+        }
+        self.body = Some(captured);
         self
     }
 }
 
-pub(super) async fn validate_response<S>(
+pub(super) async fn read_complete_response<S>(
     status: u16,
     encoding: Option<String>,
     is_sse: bool,
     stream: S,
-) -> Result<u16, ProbeError>
+    collect_text: bool,
+) -> Result<(u16, String), ProbeError>
 where
     S: Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static,
 {
@@ -108,7 +121,10 @@ where
             Err(error) if error.error_len().is_none() => {
                 std::str::from_utf8(&bytes[..error.valid_up_to()]).unwrap_or("")
             }
-            Err(_) => return Err(ProbeError::new("invalid_response", Some(status))),
+            Err(_) => {
+                return Err(ProbeError::new("invalid_response_utf8", Some(status))
+                    .with_body(&String::from_utf8_lossy(&bytes)))
+            }
         };
         if is_sse
             || text.trim_start().starts_with("data:")
@@ -122,16 +138,54 @@ where
             }
             processed = text.len() - blocks.remainder().len();
             if terminal {
-                validate_sse(&text[..processed])
-                    .map_err(|code| ProbeError::new(code, Some(status)).with_body(&text[..processed]))?;
+                validate_sse(&text[..processed]).map_err(|code| {
+                    ProbeError::new(code, Some(status)).with_body(&text[..processed])
+                })?;
                 // Match native clients: the protocol completion event ends the
                 // request even when the HTTP connection remains open afterward.
-                return Ok(status);
+                return Ok((
+                    status,
+                    if collect_text {
+                        completion_text(&text[..processed], true)
+                    } else {
+                        String::new()
+                    },
+                ));
             }
         }
     }
-    let text = std::str::from_utf8(&bytes)
-        .map_err(|_| ProbeError::new("invalid_response", Some(status)))?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| {
+        ProbeError::new("invalid_response_utf8", Some(status))
+            .with_body(&String::from_utf8_lossy(&bytes))
+    })?;
+    let prefix = text.trim_start_matches('\u{feff}').trim_start();
+    if prefix.is_empty() {
+        return Err(ProbeError::new("empty_response", Some(status)));
+    }
+    let prefix = prefix
+        .chars()
+        .take(64)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if ["<!doctype html", "<html", "<head", "<body"]
+        .iter()
+        .any(|tag| prefix.starts_with(*tag))
+    {
+        // Some gateways return their browser verification page with HTTP 200.
+        // It is not a model completion and must never count as a latency sample.
+        let challenge = text.contains("aliyun_waf_")
+            || text.contains("aliyunCaptcha")
+            || text.contains("/cdn-cgi/challenge-platform/");
+        return Err(ProbeError::new(
+            if challenge {
+                "upstream_security_challenge"
+            } else {
+                "unexpected_html_response"
+            },
+            Some(status),
+        )
+        .with_body(text));
+    }
     if is_sse
         || text.trim_start().starts_with("data:")
         || text.trim_start().starts_with("event:")
@@ -140,12 +194,128 @@ where
         validate_sse(text).map_err(|code| ProbeError::new(code, Some(status)).with_body(text))?;
     } else {
         let value: Value = serde_json::from_str(text)
-            .map_err(|_| ProbeError::new("invalid_response", Some(status)).with_body(text))?;
+            .map_err(|_| ProbeError::new("invalid_response_json", Some(status)).with_body(text))?;
         if !valid_json_completion(&value) {
             return Err(ProbeError::new("incomplete_response", Some(status)).with_body(text));
         }
     }
-    Ok(status)
+    Ok((
+        status,
+        if collect_text {
+            completion_text(
+                text,
+                is_sse
+                    || text.trim_start().starts_with("data:")
+                    || text.trim_start().starts_with("event:")
+                    || text.trim_start().starts_with(':'),
+            )
+        } else {
+            String::new()
+        },
+    ))
+}
+
+fn text_content(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items.iter().map(text_content).collect::<Vec<_>>().join(""),
+        Value::Object(object) if object.get("thought").and_then(Value::as_bool) != Some(true) => {
+            object
+                .get("text")
+                .or_else(|| object.get("content"))
+                .map(text_content)
+                .unwrap_or_default()
+        }
+        _ => String::new(),
+    }
+}
+
+fn json_completion_text(value: &Value) -> String {
+    if let Some(output) = value.get("output") {
+        let text = text_content(output);
+        if !text.is_empty() {
+            return text;
+        }
+    }
+    if let Some(content) = value.get("content").or_else(|| value.get("output_text")) {
+        return text_content(content);
+    }
+    if let Some(content) = value.pointer("/choices/0/message/content") {
+        return text_content(content);
+    }
+    value
+        .pointer("/candidates/0/content/parts")
+        .map(text_content)
+        .unwrap_or_default()
+}
+
+fn completion_text(text: &str, is_sse: bool) -> String {
+    if !is_sse {
+        return serde_json::from_str::<Value>(text)
+            .map(|value| json_completion_text(&value))
+            .unwrap_or_default();
+    }
+    let mut output = String::new();
+    let mut blocks = SseBlocks::new(text);
+    let mut consume = |block: &str| {
+        let mut event = "";
+        let mut data = String::new();
+        for line in block.lines() {
+            if let Some(name) = strip_sse_field(line, "event") {
+                event = name;
+            }
+            if let Some(part) = strip_sse_field(line, "data") {
+                if !data.is_empty() {
+                    data.push('\n');
+                }
+                data.push_str(part);
+            }
+        }
+        let Ok(value) = serde_json::from_str::<Value>(&data) else {
+            return;
+        };
+        match value.get("type").and_then(Value::as_str).unwrap_or(event) {
+            "response.output_text.delta" => {
+                output.push_str(value.get("delta").and_then(Value::as_str).unwrap_or(""))
+            }
+            "response.completed" => {
+                if let Some(response) = value.get("response") {
+                    let full = json_completion_text(response);
+                    if !full.is_empty() {
+                        output = full;
+                    }
+                }
+            }
+            "content_block_start" => output.push_str(
+                value
+                    .pointer("/content_block/text")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+            ),
+            "content_block_delta"
+                if value.pointer("/delta/type").and_then(Value::as_str) == Some("text_delta") =>
+            {
+                output.push_str(
+                    value
+                        .pointer("/delta/text")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                );
+            }
+            _ => {}
+        }
+        if let Some(content) = value.pointer("/choices/0/delta/content") {
+            output.push_str(&text_content(content));
+        }
+        if let Some(content) = value.pointer("/candidates/0/content/parts") {
+            output.push_str(&text_content(content));
+        }
+    };
+    for block in blocks.by_ref() {
+        consume(block);
+    }
+    consume(blocks.remainder());
+    output
 }
 
 fn terminal_sse_block(block: &str) -> bool {
@@ -308,14 +478,14 @@ fn validate_sse(text: &str) -> Result<(), &'static str> {
         if data.trim().is_empty() || data.trim() == "[DONE]" {
             return Ok(());
         }
-        let value: Value = serde_json::from_str(&data).map_err(|_| "invalid_response")?;
+        let value: Value = serde_json::from_str(&data).map_err(|_| "invalid_response_sse")?;
         if has_error(&value) || value.get("response").is_some_and(has_error) {
             return Err("stream_error");
         }
         match value.get("type").and_then(Value::as_str).unwrap_or(event) {
             "response.output_text.delta" => productive |= value.get("delta").is_some_and(has_text),
             "response.completed" => {
-                let response = value.get("response").ok_or("invalid_response")?;
+                let response = value.get("response").ok_or("invalid_response_completion")?;
                 if response.get("status").and_then(Value::as_str) != Some("completed") {
                     return Err("incomplete_response");
                 }

@@ -18,6 +18,7 @@ import {
   MoreHorizontal,
   Plus,
   Search,
+  Timer,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Provider, VisibleApps } from "@/types";
@@ -146,6 +147,11 @@ const loadAddProviderDialog = () =>
 const AddProviderDialog = lazy(() =>
   loadAddProviderDialog().then((m) => ({
     default: m.AddProviderDialog,
+  })),
+);
+const ModelLatencyProbeDialog = lazy(() =>
+  import("@/components/providers/ModelLatencyProbeDialog").then((m) => ({
+    default: m.ModelLatencyProbeDialog,
   })),
 );
 const SettingsPage = lazy(() =>
@@ -362,6 +368,7 @@ function App() {
   // 新增页和编辑页共用的表单很大，启动后空闲时先拉好（编辑页在 EditProviderHost 里预取）
   useEffect(() => preloadOnIdle(loadAddProviderDialog), []);
   const [usageProvider, setUsageProvider] = useState<Provider | null>(null);
+  const [modelLatencyOpen, setModelLatencyOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{
     provider: Provider;
     action: "remove" | "delete";
@@ -1572,6 +1579,17 @@ function App() {
                 </Button>
               </HoverTip>
             )}
+          {currentView === "providers" &&
+            (activeApp === "codex" || activeApp === "claude") && (
+              <Button
+                variant="quiet"
+                size="regular"
+                onClick={() => setModelLatencyOpen(true)}
+              >
+                <Timer className="h-4 w-4" />
+                {t("modelLatencyBatch.title")}
+              </Button>
+            )}
           {currentView === "providers" && (
             <Button
               variant="solid"
@@ -1977,6 +1995,15 @@ function App() {
       </div>
 
       <Suspense fallback={null}>
+        {modelLatencyOpen &&
+          (activeApp === "codex" || activeApp === "claude") && (
+            <ModelLatencyProbeDialog
+              key={activeApp}
+              appType={activeApp}
+              providers={providers}
+              onClose={() => setModelLatencyOpen(false)}
+            />
+          )}
         {(isAddOpen || hasOpenedAdd) && (
           <AddProviderDialog
             open={isAddOpen}
