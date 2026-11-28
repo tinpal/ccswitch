@@ -1,4 +1,5 @@
 fn main() {
+    build_agy_launcher();
     tauri_build::build();
 
     // Windows: Embed Common Controls v6 manifest for test binaries
@@ -25,4 +26,46 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=/MANIFEST:NO");
         println!("cargo:rerun-if-changed={}", manifest_path.display());
     }
+}
+
+/// Ship a console launcher that works without CC Switch running, PowerShell, or a shell parser.
+fn build_agy_launcher() {
+    use std::path::PathBuf;
+    use std::process::Command;
+    let source = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("src/agy_config/launcher_main.rs");
+    let target = std::env::var("TARGET").unwrap();
+    let output = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("agy-launcher.bin");
+    println!("cargo:rerun-if-changed={}", source.display());
+    println!("cargo:rerun-if-changed=src/agy_config/launcher_format.rs");
+    let mut rustc = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+    rustc
+        .arg(&source)
+        .args(["--edition=2021", "--crate-name=cc_switch_agy_launcher"])
+        .args([
+            "--target",
+            &target,
+            "-C",
+            "opt-level=s",
+            "-C",
+            "strip=symbols",
+        ])
+        .arg("-o")
+        .arg(&output);
+    let linker_key = format!(
+        "CARGO_TARGET_{}_LINKER",
+        target.to_uppercase().replace('-', "_")
+    );
+    if let Some(linker) = std::env::var_os(linker_key) {
+        rustc
+            .arg("-C")
+            .arg(format!("linker={}", linker.to_string_lossy()));
+    }
+    assert!(
+        rustc
+            .status()
+            .expect("could not compile the agy launcher")
+            .success(),
+        "could not compile the agy launcher"
+    );
 }

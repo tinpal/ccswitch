@@ -40,8 +40,14 @@ use tokio::{
 
 pub const MAX_BACKGROUND_REQUESTS: usize = 16;
 type TaskKey = (String, String, String);
-type ProviderKey = (String, String);
 type SharedStatus = Arc<Mutex<ModelKeepAliveStatus>>;
+
+fn foreground_key(app: &str, provider_id: &str, model: &str) -> TaskKey {
+    // [1m] is a local context-window marker, not part of the upstream model ID.
+    // Keep the rest of the identifier exact, including its namespace and case.
+    let model = super::model_mapper::strip_one_m_suffix_for_upstream(model).trim();
+    (app.to_string(), provider_id.to_string(), model.to_string())
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,10 +155,11 @@ impl TaskSpec {
 }
 
 /// Shared status and admission control. Foreground requests never wait for a
-/// background permit; their arrival cancels probes on that same provider.
+/// background permit; their arrival cancels probes for the same app, provider
+/// and resolved upstream model only.
 pub struct KeepAliveRuntime {
     statuses: Mutex<BTreeMap<TaskKey, SharedStatus>>,
-    foreground: watch::Sender<HashMap<ProviderKey, usize>>,
+    foreground: watch::Sender<HashMap<TaskKey, usize>>,
     slots: Arc<Semaphore>,
     client_templates: client_templates::ClientTemplates,
 }
@@ -180,36 +187,38 @@ impl KeepAliveRuntime {
             .collect()
     }
 
-    pub(super) fn enter_foreground(
-        self: &Arc<Self>,
-        app: &str,
-        providers: &[Provider],
-    ) -> ForegroundGuard {
-        let keys: HashSet<_> = providers
-            .iter()
-            .map(|provider| (app.to_string(), provider.id.clone()))
-            .collect();
-        self.foreground.send_modify(|counts| {
-            for key in &keys {
-                *counts.entry(key.clone()).or_default() += 1;
-            }
-        });
+    pub(super) fn foreground_request(self: &Arc<Self>) -> ForegroundGuard {
         ForegroundGuard {
             runtime: self.clone(),
-            keys,
+            key: Mutex::new(None),
         }
     }
 }
 
 pub(super) struct ForegroundGuard {
     runtime: Arc<KeepAliveRuntime>,
-    keys: HashSet<ProviderKey>,
+    key: Mutex<Option<TaskKey>>,
 }
 
-impl Drop for ForegroundGuard {
-    fn drop(&mut self) {
+impl ForegroundGuard {
+    /// Called after routing, model mapping and request-body overrides. Retrying
+    /// the same model keeps one lease; changing the target transfers that lease.
+    pub(super) fn activate(&self, app: &str, provider_id: &str, model: &str) {
+        let key = foreground_key(app, provider_id, model);
+        self.set_key((!key.2.is_empty()).then_some(key));
+    }
+
+    pub(super) fn clear(&self) {
+        self.set_key(None);
+    }
+
+    fn set_key(&self, next: Option<TaskKey>) {
+        let mut current = self.key.lock().unwrap_or_else(|e| e.into_inner());
+        if *current == next {
+            return;
+        }
         self.runtime.foreground.send_modify(|counts| {
-            for key in &self.keys {
+            if let Some(key) = current.as_ref() {
                 if let Some(count) = counts.get_mut(key) {
                     *count = count.saturating_sub(1);
                     if *count == 0 {
@@ -217,7 +226,17 @@ impl Drop for ForegroundGuard {
                     }
                 }
             }
+            if let Some(key) = next.as_ref() {
+                *counts.entry(key.clone()).or_default() += 1;
+            }
         });
+        *current = next;
+    }
+}
+
+impl Drop for ForegroundGuard {
+    fn drop(&mut self) {
+        self.clear();
     }
 }
 
@@ -240,9 +259,7 @@ fn configured_tasks(db: &Database, running: bool) -> Result<Vec<TaskSpec>, Strin
     let store = DeviceStore::for_device();
     for app in [AppType::Claude, AppType::Codex] {
         let live = state::app_state(&store, app.as_str()).map_err(|e| e.to_string())?;
-        let providers = db
-            .get_all_providers(app.as_str())
-            .map_err(|e| e.to_string())?;
+        let providers = db.get_all_providers(&app).map_err(|e| e.to_string())?;
         for (_, provider) in providers {
             let models: Vec<(String, ModelKeepAliveConfig, bool)> = match app {
                 AppType::Claude => provider
@@ -496,12 +513,12 @@ async fn attempt(
         .await
         .map_err(|_| probe::ProbeError::new("scheduler_stopped", None))?;
     // Recheck after the capacity wait; foreground may have arrived while queued.
-    let provider_key = (spec.app.as_str().to_string(), spec.provider.id.clone());
+    let model_key = foreground_key(spec.app.as_str(), &spec.provider.id, &spec.model);
     if state
         .keep_alive
         .foreground
         .borrow()
-        .get(&provider_key)
+        .get(&model_key)
         .copied()
         .unwrap_or(0)
         > 0
@@ -542,8 +559,12 @@ async fn attempt(
     let _active = ActiveProbeGuard(status.clone());
     let response_meta = super::upstream_errors::UpstreamResponseMeta::default();
     let error_log = super::upstream_errors::UpstreamErrorContext::new(
-        state.db.clone(), crate::database::UpstreamErrorSource::KeepAlive,
-        spec.app.as_str(), &spec.provider, &spec.model, uuid::Uuid::new_v4().to_string(),
+        state.db.clone(),
+        crate::database::UpstreamErrorSource::KeepAlive,
+        spec.app.as_str(),
+        &spec.provider,
+        &spec.model,
+        uuid::Uuid::new_v4().to_string(),
     );
     let started = Instant::now();
     let result = tokio::time::timeout(
@@ -562,15 +583,23 @@ async fn attempt(
     .await
     .unwrap_or_else(|_| Err(probe::ProbeError::new("timeout", None)));
     if let Err(error) = &result {
-        error_log.record(error.http_status, error.code, error.detail.as_deref(),
-            response_meta.request_id(), attempt_number, started.elapsed()).await;
+        error_log
+            .record(
+                error.http_status,
+                error.code,
+                error.detail.as_deref(),
+                response_meta.request_id(),
+                attempt_number,
+                started.elapsed(),
+            )
+            .await;
     }
     result
 }
 
 async fn run_model(state: ProxyState, spec: TaskSpec, status: SharedStatus) {
     let mut foreground = state.keep_alive.foreground.subscribe();
-    let provider_key = (spec.app.as_str().to_string(), spec.provider.id.clone());
+    let model_key = foreground_key(spec.app.as_str(), &spec.provider.id, &spec.model);
     let mut keepalive = false;
     let mut consecutive_failures = 0u32;
     let mut due = Instant::now();
@@ -579,7 +608,7 @@ async fn run_model(state: ProxyState, spec: TaskSpec, status: SharedStatus) {
         let mut paused = false;
         while foreground
             .borrow_and_update()
-            .get(&provider_key)
+            .get(&model_key)
             .copied()
             .unwrap_or(0)
             > 0
@@ -590,7 +619,9 @@ async fn run_model(state: ProxyState, spec: TaskSpec, status: SharedStatus) {
                 s.reason = Some("foreground_active".into());
                 s.next_request_at = None;
             });
-            if foreground.changed().await.is_err() { return; }
+            if foreground.changed().await.is_err() {
+                return;
+            }
         }
         if paused {
             if keepalive {
@@ -599,26 +630,50 @@ async fn run_model(state: ProxyState, spec: TaskSpec, status: SharedStatus) {
                 paused_recovery = true;
             }
         }
-        let lane_count = if keepalive { 1 } else { spec.config.recovery_concurrency };
+        let lane_count = if keepalive {
+            1
+        } else {
+            spec.config.recovery_concurrency
+        };
         let mut pending = FuturesUnordered::new();
         let mut scheduled = BTreeMap::new();
         let mut next_lane = 0u64;
         for _ in 0..lane_count {
             let lane_due = if paused_recovery {
-                Instant::now() + spec.config.retry_delay.delay(spec.config.retry_interval_seconds, consecutive_failures.max(1))
-            } else { due };
+                Instant::now()
+                    + spec.config.retry_delay.delay(
+                        spec.config.retry_interval_seconds,
+                        consecutive_failures.max(1),
+                    )
+            } else {
+                due
+            };
             let lane = next_lane;
             next_lane += 1;
             scheduled.insert(lane, lane_due);
-            pending.push(recovery_attempt(state.clone(), spec.clone(), status.clone(), lane_due, lane, consecutive_failures));
+            pending.push(recovery_attempt(
+                state.clone(),
+                spec.clone(),
+                status.clone(),
+                lane_due,
+                lane,
+                consecutive_failures,
+            ));
         }
         paused_recovery = false;
         let next_due = scheduled.values().copied().min().unwrap_or(due);
         update(&status, |s| {
             s.mode = if keepalive { "keepalive" } else { "acquiring" }.into();
             s.phase = if next_due > Instant::now() {
-                if keepalive { "waiting" } else { "retry_wait" }
-            } else { "queued" }.into();
+                if keepalive {
+                    "waiting"
+                } else {
+                    "retry_wait"
+                }
+            } else {
+                "queued"
+            }
+            .into();
             s.reason = None;
             s.next_request_at = Some(due_stamp(next_due));
         });
@@ -627,8 +682,8 @@ async fn run_model(state: ProxyState, spec: TaskSpec, status: SharedStatus) {
                 biased;
                 changed = foreground.changed() => {
                     if changed.is_err() { return; }
-                    if foreground.borrow_and_update().get(&provider_key).copied().unwrap_or(0) > 0 {
-                        // Cancel both active requests and jittered sleepers on foreground work.
+                    if foreground.borrow_and_update().get(&model_key).copied().unwrap_or(0) > 0 {
+                        // Cancel only this model's active probes and jittered sleepers.
                         drop(pending);
                         paused_recovery = !keepalive;
                         continue 'cycle;
@@ -705,8 +760,12 @@ async fn run_model(state: ProxyState, spec: TaskSpec, status: SharedStatus) {
 }
 
 async fn recovery_attempt(
-    state: ProxyState, spec: TaskSpec, status: SharedStatus,
-    due: Instant, lane: u64, failures: u32,
+    state: ProxyState,
+    spec: TaskSpec,
+    status: SharedStatus,
+    due: Instant,
+    lane: u64,
+    failures: u32,
 ) -> (u64, u32, Result<u16, probe::ProbeError>) {
     (lane, failures, attempt(state, spec, status, due).await)
 }

@@ -1,9 +1,12 @@
 # CC Switch 4.0.44 定制版
 
-本仓库以已构建的 Windows x64 4.0.44 定制版为基础整理公开源码，基于 `farion1231/cc-switch`。公开上传时，Google OAuth 客户端配置改为由环境变量提供，详见下文。
+本仓库公开与 2026-11-28 Windows x64 定制版构建对应的源码，已合入官方于 2026-11-27 发布的 [v4.0.44](https://github.com/farion1231/cc-switch/releases/tag/v4.0.44)（提交 `ff0a51a3713eb13f9b63f9ad2034858c85d9cf61`）。版本号仍为 4.0.44，源码已更新到本次官方发布。公开发布继续使用环境变量提供 Gemini OAuth 客户端配置。
+
 
 ## 定制功能
 
+- **按模型暂停保活（2026-11-28）**：以应用、供应商与模型映射后的实际出站模型共同判断。只有正在对话的同一模型暂停保活；重试、供应商切换与并发会话分别维护占用，最后一个同模型请求结束后恢复，其他模型继续运行。
+- **Antigravity 持久配置（2026-11-28）**：首次保存或「设为默认」会将模型与认证模式写入原生 settings.json，并由专用原生 agy 启动器持久加载 Key 和地址。新终端可直接运行 agy，关闭 CC Switch 后仍有效。编辑默认卡并保存会同步更新；普通卡仍可单独打开终端，Gemini CLI 的配置和凭据环境不变。详见 [接入说明](docs/agy-integration-zh.md)。
 - **模型保活**：Claude Code 与 Codex 可分别按模型开启，优先使用本机真实客户端生成请求模板；支持成功间隔、失败间隔、超时和恢复并发设置。
 - **固定模板回退（4.0.44）**：找不到本地 Codex / Claude Code 时，自动使用内置固定请求模板，填入当前模型并在每次请求前刷新会话 ID。后续检测到本地客户端时自动切回原生模板。已找到客户端但捕获模板失败时，继续使用原有错误处理。
 - **保活提示词模式（4.0.44）**：每个模型可设置“使用精简提示词”，旧配置默认开启。开启时使用 `Reply only OK.` 并保留 Codex / Claude 的原生客户端身份标识；关闭时保留所选原生或固定模板的完整提示词。设置随供应商保存生效。
@@ -42,28 +45,21 @@ npm 安装的 Claude Code 可直接用于保活。客户端查找保留进程 PA
 
 ## Google OAuth 客户端配置
 
-公开源码不内置 Gemini / Antigravity 的 Google OAuth 客户端凭据。需要由 CC Switch 刷新 Gemini 令牌，或使用 Antigravity 的内置登录 / 刷新流程时，可在启动进程的环境中设置以下配套参数；构建时设置同名变量也可将配置用于自己的构建。
+公开源码不内置 Gemini 的 Google OAuth 客户端凭据。需要由 CC Switch 刷新 Gemini 令牌时，在进程环境或构建环境中同时设置 `CC_SWITCH_GEMINI_OAUTH_CLIENT_ID` 和 `CC_SWITCH_GEMINI_OAUTH_CLIENT_SECRET`，并确保它们与令牌的签发客户端匹配。未配置时，可通过原生 Gemini CLI 重新登录以更新访问令牌。不要将这些值提交到 Git。
 
-| 功能 | 客户端 ID | 客户端密钥 |
-| --- | --- | --- |
-| Gemini 令牌刷新 | `CC_SWITCH_GEMINI_OAUTH_CLIENT_ID` | `CC_SWITCH_GEMINI_OAUTH_CLIENT_SECRET` |
-| Antigravity 登录 / 刷新 | `CC_SWITCH_AGY_OAUTH_CLIENT_ID` | `CC_SWITCH_AGY_OAUTH_CLIENT_SECRET` |
+新版 Antigravity 的官方登录由原生 agy 与系统凭据存储处理；已移除旧版内置 OAuth 流程，不再要求 `CC_SWITCH_AGY_OAUTH_CLIENT_ID` / `CC_SWITCH_AGY_OAUTH_CLIENT_SECRET`。第三方 API Key 与地址使用专用启动器的私有配置，不写入公开源码或用户级 Gemini 环境变量。
 
-参数必须与相应客户端及令牌的签发客户端相匹配。未配置时，Gemini 可通过原生客户端重新登录以更新访问令牌；Antigravity 的内置登录 / 刷新会提示缺少配置。模型保活、聚合重试、指数退避和上游错误页不依赖这些 Google OAuth 参数。
+## 当前边界
 
-请通过自己的环境或凭据管理配置这些值，不要提交到 Git。上述公开发布调整未重新运行测试或构建。
+聚合错误拦截不会取消 Claude Code 客户端自己的首包、流空闲或请求总时限。当前实现在有效输出开始前等待上游并暂存早期 SSE 事件；上游长期不响应时，客户端仍可能显示 API Error / Retry，聚合累计重试预算用尽后也会返回最终错误。本次已确认这条路径，尚未增加聚合等待期间发往客户端的 SSE 心跳。
 
 ## 来源与构建记录
 
-- 上游仓库：`farion1231/cc-switch`
-- 本地定制基点：`cf341a8aebc4660782a6e7ce362e5fb16635f684`
-- 定制版本：`4.0.44`
-- 已完成 Windows x64 Release / NSIS 构建。
-- 按使用者要求，该版本未运行测试。
-- 本次在首次公开源码提交的基础上，同步已打包的 4.0.44 源码快照；未导入完整上游 Git 历史。
-- 含 npm Claude Code 保活修复的 4.0.44 Windows x64 安装包构建已通过；本次公开仓库同步未重新运行测试或构建。
-- 含固定模板回退的 4.0.44 Windows x64 Release / NSIS 构建已通过；本次同步对应源码与说明，未重新运行测试、构建或实际保活请求。
-- 含 `no_capacity` / `too_many_requests` 错误分类修复的 4.0.44 Windows x64 Release / NSIS 构建已通过；本次同步对应源码与说明，未重新运行测试、构建或实际供应商请求。
-- 含实际模型标签的 4.0.44 源码已通过 TypeScript 类型检查、定向 Prettier 格式检查及 Windows x64 Release / NSIS 构建；本次同步相同功能源码与说明，未重新运行测试、构建或发送上游请求。
+- 上游：`farion1231/cc-switch`，v4.0.44，`ff0a51a3713eb13f9b63f9ad2034858c85d9cf61`。
+- 定制版本：`4.0.44`；本次源码同步日期：2026-11-28。
+- 本地构建源码提交：`fa1e26970c06b1f6c028c38c18e3cfdbf9a2c0e0`，保留了官方合并祖先关系。
+- 公开仓库延续已有提交历史，按本次构建的源码快照同步，不导入包含内置 OAuth 配置的上游历史。
+- 本次功能源码已通过 TypeScript 类型检查和 Windows x64 Release / NSIS 构建。公开发布仅另行适配 Gemini OAuth 环境变量配置、工作流归档与说明，未重新构建。
+- 按使用者要求，未运行测试或发送验证用模型请求；此次 GitHub 更新不执行程序安装或重启。
 
 保留原 MIT 许可证与版权声明，详见 [LICENSE](LICENSE)。

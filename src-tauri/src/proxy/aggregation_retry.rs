@@ -64,8 +64,14 @@ struct PendingRetry {
 
 impl PendingRetry {
     fn after_failure(config: &AggregationRetryConfig, consecutive_failures: u32) -> Self {
-        let delay = config.retry_delay.delay(config.retry_interval_seconds, consecutive_failures);
-        Self { due: Instant::now() + delay, consecutive_failures, delay }
+        let delay = config
+            .retry_delay
+            .delay(config.retry_interval_seconds, consecutive_failures);
+        Self {
+            due: Instant::now() + delay,
+            consecutive_failures,
+            delay,
+        }
     }
 }
 
@@ -171,7 +177,7 @@ impl<'a> PreparedRequest<'a> {
                 detect_opaque_state_rejection(
                     error,
                     self.context.rectifier,
-                    &self.body,
+                    Some(self.body.as_ref()),
                     self.context.codex_third_party,
                 )
             })
@@ -339,12 +345,17 @@ impl AggregationRetry {
         // another lane's response nor spends a retry slot before it is sent.
         let mut pending = BinaryHeap::new();
         if *has_sent {
-            pending.extend((0..concurrency).map(|_| Reverse(PendingRetry::after_failure(
-                &self.config, (*consecutive_failures).max(1),
-            ))));
+            pending.extend((0..concurrency).map(|_| {
+                Reverse(PendingRetry::after_failure(
+                    &self.config,
+                    (*consecutive_failures).max(1),
+                ))
+            }));
         } else {
             pending.push(Reverse(PendingRetry {
-                due: Instant::now(), consecutive_failures: 0, delay: Duration::ZERO,
+                due: Instant::now(),
+                consecutive_failures: 0,
+                delay: Duration::ZERO,
             }));
         }
         let mut last_response = None;
@@ -484,7 +495,10 @@ impl AggregationRetry {
                 }
             };
             let next_failures = lane_failures.saturating_add(1);
-            if !matches!(&outcome, Attempt::Complete(_, true) | Attempt::PrimingTimedOut(_)) {
+            if !matches!(
+                &outcome,
+                Attempt::Complete(_, true) | Attempt::PrimingTimedOut(_)
+            ) {
                 *consecutive_failures = (*consecutive_failures).max(next_failures);
             }
             match outcome {
@@ -591,9 +605,10 @@ impl AggregationRetry {
             }
             if terminal.is_none() {
                 let missing = concurrency.saturating_sub(active.len() + pending.len());
-                pending.extend((0..missing).map(|_| Reverse(PendingRetry::after_failure(
-                    &self.config, next_failures,
-                ))));
+                pending
+                    .extend((0..missing).map(|_| {
+                        Reverse(PendingRetry::after_failure(&self.config, next_failures))
+                    }));
             }
         }
     }
@@ -713,7 +728,10 @@ async fn run_attempt<Fut>(
     budget: Duration,
     attempt_number: u64,
     consecutive_failures: u32,
-) -> (u32, Result<Result<Attempt, ProxyError>, tokio::time::error::Elapsed>)
+) -> (
+    u32,
+    Result<Result<Attempt, ProxyError>, tokio::time::error::Elapsed>,
+)
 where
     Fut: Future<Output = Result<ProxyResponse, ProxyError>>,
 {
@@ -739,32 +757,53 @@ where
         Some(deadline) => tokio::time::timeout_at(deadline, attempt).await,
         None => Ok(attempt.await),
     };
-    let Some(log) = request.context.error_log else { return (consecutive_failures, result); };
+    let Some(log) = request.context.error_log else {
+        return (consecutive_failures, result);
+    };
     let elapsed = attempt_started.elapsed();
     let result = match result {
         Ok(Ok(Attempt::HttpRetry(response, error, code))) => {
-            log.record_proxy(&error, Some(response.headers()), attempt_number, elapsed).await;
+            log.record_proxy(&error, Some(response.headers()), attempt_number, elapsed)
+                .await;
             Ok(Ok(Attempt::HttpRetry(response, error, code)))
         }
         Ok(Ok(Attempt::OpaqueRejected(response, error, rejection))) => {
-            log.record_proxy(&error, Some(response.headers()), attempt_number, elapsed).await;
+            log.record_proxy(&error, Some(response.headers()), attempt_number, elapsed)
+                .await;
             Ok(Ok(Attempt::OpaqueRejected(response, error, rejection)))
         }
         Ok(Ok(Attempt::Retry(response, code))) => {
-            let response = log.record_response(response, code, attempt_number, elapsed).await;
+            let response = log
+                .record_response(response, code, attempt_number, elapsed)
+                .await;
             Ok(Ok(Attempt::Retry(response, code)))
         }
         Ok(Ok(Attempt::Complete(response, false))) => {
-            let code = if response.status().is_success() { "incomplete_response" } else { "upstream_http_error" };
-            let response = log.record_response(response, code, attempt_number, elapsed).await;
+            let code = if response.status().is_success() {
+                "incomplete_response"
+            } else {
+                "upstream_http_error"
+            };
+            let response = log
+                .record_response(response, code, attempt_number, elapsed)
+                .await;
             Ok(Ok(Attempt::Complete(response, false)))
         }
         Ok(Err(error)) => {
-            log.record_proxy(&error, None, attempt_number, elapsed).await;
+            log.record_proxy(&error, None, attempt_number, elapsed)
+                .await;
             Ok(Err(error))
         }
         Err(error) => {
-            log.record(None, "timeout", Some("Retry attempt exceeded its time budget"), None, attempt_number, elapsed).await;
+            log.record(
+                None,
+                "timeout",
+                Some("Retry attempt exceeded its time budget"),
+                None,
+                attempt_number,
+                elapsed,
+            )
+            .await;
             Err(error)
         }
         outcome => outcome,

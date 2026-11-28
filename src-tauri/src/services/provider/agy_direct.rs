@@ -1,21 +1,128 @@
-//! Antigravity CLI 的卡片只用来打开终端，没有「启用」：官方卡按会话传 `--model`，第三方
-//! Key 不进任何文件，只在 CC Switch 打开的终端里经环境变量传给 agy（见 `agy_config` 模块说明）。
+//! Antigravity 默认卡持久写入原生模型设置和专用启动器配置；其他卡仍可独立打开终端。
 
 use serde_json::{json, Value};
 
 use crate::agy_config;
+use crate::app_config::AppType;
 use crate::database::Database;
 use crate::error::AppError;
 use crate::provider::Provider;
+use crate::services::agy_account::{keychain, AgyAccountManager};
+use crate::services::sync_protocol::sync_mutex;
+use crate::store::AppState;
+
+use super::{lock_native_provider_operations, ProviderService};
 
 pub(crate) fn is_official(provider: &Provider) -> bool {
     // Provider names are user editable and must never silently select OAuth.
-    provider.category.as_deref() == Some("official")
+    provider.has_official_category()
         || provider
             .meta
             .as_ref()
             .and_then(|meta| meta.partner_promotion_key.as_deref())
             == Some("google-official")
+}
+
+fn bound_account_id(provider: &Provider) -> Option<String> {
+    if !is_official(provider) {
+        return None;
+    }
+    provider
+        .meta
+        .as_ref()?
+        .managed_account_id_for("agy_oauth")
+        .filter(|id| !id.trim().is_empty())
+}
+
+/// 第一次保存启用专用启动器；以后仅编辑默认卡时同步原生设置。
+pub(crate) fn save_from_editor(
+    state: &AppState,
+    accounts: &AgyAccountManager,
+    mut provider: Provider,
+) -> Result<bool, AppError> {
+    let app = AppType::Agy;
+    let binding = bound_account_id(&provider);
+    // Take the sync lock first, as restores may project provider configuration.
+    // Snapshots must wait until the login switch has succeeded or the row is restored.
+    let _sync_guard =
+        (binding.is_some() && keychain::supported()).then(|| sync_mutex().blocking_lock());
+    let _guard = lock_native_provider_operations(state, &app);
+    ProviderService::prepare_new_provider(&app, &mut provider)?;
+    let previous = state.db.get_provider_by_id(&provider.id, &app)?;
+    let binding_changed = binding != previous.as_ref().and_then(bound_account_id);
+    let settings = live_settings(&provider)?;
+    let current = agy_config::active_provider_id()?;
+    let apply = current.as_deref().is_none_or(|id| id == provider.id);
+
+    state.db.save_provider(&app, &provider)?;
+    if !apply {
+        return Ok(true);
+    }
+
+    let written = agy_config::write_default(&state.db, &provider.id, &settings, || {
+        if binding_changed || current.is_none() {
+            tauri::async_runtime::block_on(switch_to_bound_account(accounts, &provider))?;
+        }
+        Ok(())
+    })
+    .map(|_| ());
+    ProviderService::keep_row_if_written(state, &app, &provider.id, previous.as_ref(), written)
+}
+
+/// UI、托盘等入口共用同一账号管理器和锁顺序。
+pub(crate) fn switch_to(state: &AppState, id: &str) -> Result<super::SwitchResult, AppError> {
+    let _sync_guard = keychain::supported().then(|| sync_mutex().blocking_lock());
+    let _guard = lock_native_provider_operations(state, &AppType::Agy);
+    let provider = state
+        .db
+        .get_provider_by_id(id, &AppType::Agy)?
+        .ok_or_else(|| AppError::Message(format!("供应商 {id} 不存在")))?;
+    let settings = live_settings(&provider)?;
+    agy_config::write_default(&state.db, id, &settings, || {
+        tauri::async_runtime::block_on(switch_to_bound_account(
+            &state.agy_account_manager,
+            &provider,
+        ))
+    })?;
+    Ok(super::SwitchResult::default())
+}
+
+pub(crate) fn reapply(db: &Database, provider: &Provider) -> Result<(), AppError> {
+    // Never opt in because an older version left a pointer behind.
+    if agy_config::active_provider_id()?.as_deref() == Some(&provider.id) {
+        let settings = live_settings(provider)?;
+        agy_config::write_default(db, &provider.id, &settings, || Ok(()))?;
+    }
+    Ok(())
+}
+
+/// 用授权中心的同一套切换逻辑，写入并核对 agy 的实际登录。
+pub(crate) async fn switch_to_bound_account(
+    accounts: &AgyAccountManager,
+    provider: &Provider,
+) -> Result<(), AppError> {
+    let Some(account_id) = bound_account_id(provider).filter(|_| keychain::supported()) else {
+        return Ok(());
+    };
+    if !accounts
+        .list()
+        .await
+        .iter()
+        .any(|account| account.id == account_id)
+    {
+        return Err(AppError::localized(
+            "agy.account.bound_missing",
+            format!(
+                "「{}」绑定的 Antigravity 账号不在这台电脑的授权中心里：请先在授权中心添加它，或编辑这张卡改选账号",
+                provider.name
+            ),
+            format!(
+                "The Antigravity account bound to \"{}\" is not in this computer's Auth Center. Add it there, or edit the card to choose another account.",
+                provider.name
+            ),
+        ));
+    }
+    accounts.switch_to(&account_id).await
 }
 
 fn live_settings(provider: &Provider) -> Result<Value, AppError> {
@@ -85,7 +192,11 @@ pub(crate) fn key_resume_target(
     db: &Database,
     command: &str,
 ) -> Result<Option<(Provider, String)>, AppError> {
-    for provider in db.get_all_providers("agy")?.into_values() {
+    for provider in db
+        .get_provider_rows(&AppType::Agy)?
+        .into_readable("识别会话恢复命令")
+        .into_values()
+    {
         let dir = agy_config::key_profile_dir(&provider.id);
         let prefix = agy_config::resume_command(Some(&dir), "");
         let Some(id) = command.strip_prefix(&prefix) else {
@@ -102,7 +213,7 @@ pub(crate) fn key_resume_target(
 /// 真实 `settings.json` 的 `modelProvider`，让直接敲 `agy` 回到官方登录。模型不动。没有旧
 /// 现场时什么都不做。
 pub(crate) fn migrate_legacy_launcher(db: &Database) -> Result<(), AppError> {
-    if agy_config::remove_legacy_launcher()? {
+    if agy_config::remove_legacy_launcher()? && agy_config::active_provider_id()?.is_none() {
         agy_config::release_model_provider(db)?;
     }
     Ok(())

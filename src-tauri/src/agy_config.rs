@@ -1,20 +1,9 @@
 //! Antigravity CLI (`agy`) 的 live 配置。
 //!
-//! `agy` 只从进程环境读取 `GEMINI_API_KEY` 和 `GOOGLE_GEMINI_BASE_URL`，`settings.json`
-//! 只负责 `modelProvider` 和 `model`（只认显示名）。CC Switch 管不到用户自己敲的 `agy`，
-//! 所以卡片没有「启用」，只有「打开终端」，每张卡只作用于它打开的那个终端：
-//!
-//! - **官方登录卡**：`agy --model=<显示名>`（没设模型就是 `agy`），模型只对这次会话生效。
-//!   登录凭据由 agy 自己保管（不在 `~/.gemini` 里）。
-//! - **第三方 Key 卡**：`agy --gemini_dir=<私有目录>`，私有目录在
-//!   `~/.cc-switch/agy/<供应商>/`，它的 `antigravity-cli/settings.json` 写
-//!   `modelProvider: gemini` 和模型，`config` 软链回 `~/.gemini/config`（MCP、Skills、
-//!   提示词照常共享）；Key 和地址只经子进程环境传入。
-//!
-//! 真实的 `~/.gemini/antigravity-cli/settings.json` 一律不写，直接敲 `agy` 永远是官方登录，
-//! 模型由 agy 自己的 `/model` 管。唯一的例外是撤掉 #8268 测试版留下的 `modelProvider`：
-//! 测试版还装过包装脚本、改过 shell 启动文件，启动时由 [`remove_legacy_launcher`] 只删带
-//! 标记的内容。
+//! 默认卡的 `modelProvider` 和 `model` 写入原生 settings.json，其余设置保持原样。
+//! agy 的 Key 和地址只支持进程环境：专用原生启动器从私有配置加载，只传给 agy。
+//! 新终端中的 `agy` 同样生效，不依赖 CC Switch 运行，不修改 Gemini CLI 的环境变量。
+//! 非默认卡的「打开终端」仍使用私有 --gemini_dir，共享 MCP / Skills / 提示词。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,6 +15,9 @@ use crate::config::{atomic_write_private, get_app_config_dir, get_home_dir, writ
 use crate::error::AppError;
 use crate::live::patch::json::JsonPatch;
 use crate::live::patch::{KeyPath, LivePatch};
+
+mod launcher;
+mod launcher_format;
 
 /// `~/.gemini/antigravity-cli`
 pub fn agy_dir() -> PathBuf {
@@ -77,7 +69,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
-/// 从 live 读回编辑器用的 `{ env, config }`。Key 不在任何文件里，所以 `env` 恒为空。
+/// 从原生设置和专用启动器读回编辑器用的 `{ env, config }`。
 pub fn read_live_settings() -> Result<Value, AppError> {
     let settings_file = settings_path();
     if !settings_file.exists() {
@@ -91,8 +83,19 @@ pub fn read_live_settings() -> Result<Value, AppError> {
     let settings: Value = serde_json::from_slice(&raw)
         .map_err(|e| AppError::Config(format!("Invalid agy settings.json: {e}")))?;
     let model = settings.get("model").cloned().filter(|v| !v.is_null());
+    let mut env = json!({});
+    if settings.get("modelProvider").and_then(Value::as_str) == Some("gemini") {
+        if let Some(profile) = launcher::read_profile()? {
+            if !profile.api_key.is_empty() {
+                env["GEMINI_API_KEY"] = json!(profile.api_key);
+            }
+            if !profile.base_url.is_empty() {
+                env["GOOGLE_GEMINI_BASE_URL"] = json!(profile.base_url);
+            }
+        }
+    }
     Ok(json!({
-        "env": {},
+        "env": env,
         "config": {
             "model": { "name": model.unwrap_or(Value::Null) }
         }
@@ -145,12 +148,16 @@ pub(crate) fn has_managed_content(settings: &Value) -> bool {
     projection.api_key.is_some() || projection.base_url.is_some() || projection.model.is_some()
 }
 
-/// 私有目录里 `settings.json` 的补丁：Key 模式加上卡上的模型。
+/// 原生和私有目录使用相同的关键字段补丁，不覆盖其余设置。
 fn key_profile_patch(projection: &AgyProjection) -> JsonPatch {
     let mut patch = JsonPatch::default();
-    patch
-        .set
-        .push((KeyPath::new(&["modelProvider"]), json!("gemini")));
+    if projection.is_key_mode() {
+        patch
+            .set
+            .push((KeyPath::new(&["modelProvider"]), json!("gemini")));
+    } else {
+        patch.remove.push(KeyPath::new(&["modelProvider"]));
+    }
     let model = KeyPath::new(&["model"]);
     match &projection.model {
         Some(name) => patch.set.push((model, json!(name))),
@@ -159,8 +166,72 @@ fn key_profile_patch(projection: &AgyProjection) -> JsonPatch {
     patch
 }
 
+pub(crate) fn active_provider_id() -> Result<Option<String>, AppError> {
+    Ok(launcher::read_profile()?.map(|profile| profile.provider_id))
+}
+
+/// 同一个可恢复操作写入原生模型、启动器凭据和默认指针。
+/// 账号切换在校验设置和准备启动器成功后、发布默认设置之前进行。
+pub(crate) fn write_default(
+    db: &crate::database::Database,
+    provider_id: &str,
+    settings: &Value,
+    before_write: impl FnOnce() -> Result<(), AppError>,
+) -> Result<crate::mode::operation::OperationReport, AppError> {
+    use crate::live::engine::LiveFile;
+    use crate::live::patch::WholeFile;
+    use crate::mode::operation::{AppWrite, FileChange};
+    use crate::mode::state::{op, PendingTarget};
+
+    let write = AppWrite::begin(db, "agy")?;
+    let projection = AgyProjection::of(settings);
+    let binary = real_agy_bin().ok_or_else(|| {
+        AppError::localized(
+            "agy.launcher.cli_missing",
+            "未找到 Antigravity CLI，请先安装 agy 后再设为默认",
+            "Antigravity CLI was not found. Install agy before setting a default",
+        )
+    })?;
+    let profile = launcher_format::Profile {
+        provider_id: provider_id.to_string(),
+        binary,
+        api_key: projection.api_key.clone().unwrap_or_default(),
+        base_url: projection.base_url.clone().unwrap_or_default(),
+    };
+    let config = WholeFile::Write(
+        profile
+            .encode()
+            .map_err(|error| AppError::Config(error.into()))?
+            .into_bytes(),
+    );
+    let patch = key_profile_patch(&projection);
+    let path = settings_path();
+    let pre = match fs::read(&path) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(AppError::io(&path, error)),
+    };
+    patch.apply(&path, pre.as_deref()).map_err(AppError::from)?;
+    launcher::install(&profile.binary)?;
+    before_write()?;
+    write.run(
+        op::SWITCH,
+        &[
+            FileChange {
+                file: LiveFile::private(path),
+                patch: &patch,
+            },
+            FileChange {
+                file: LiveFile::private(launcher::config_path()),
+                patch: &config,
+            },
+        ],
+        PendingTarget::pointer(Some(provider_id.to_string())),
+    )
+}
+
 /// 撤掉 #8268 测试版写进真实 `settings.json` 的 `modelProvider`，模型和其余键不动。
-/// 这是 CC Switch 对真实 `settings.json` 唯一的写入。
+/// 新版专用启动器生效后不再执行旧版清理。
 pub(crate) fn release_model_provider(
     db: &crate::database::Database,
 ) -> Result<crate::mode::operation::OperationReport, AppError> {
@@ -190,9 +261,9 @@ pub(crate) fn release_model_provider(
 /// 在终端里启动这张卡要用的参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AgyLaunch {
-    /// Key 模式的私有 `--gemini_dir`；官方登录卡为 `None`，直接跑原生 `agy`。
+    /// 卡片的私有 `--gemini_dir`；尚未启用持久默认配置时的官方卡可以直接跑原生 agy。
     pub gemini_dir: Option<PathBuf>,
-    /// 官方登录卡的 `--model`（显示名，只对这次会话生效）；Key 卡的模型写在私有目录里，为 `None`。
+    /// 没有私有目录时的 `--model`，否则模型写在私有目录里。
     pub model: Option<String>,
     /// 只给这一个 agy 进程的环境变量；`None` 表示要清掉（用户 rc 里可能 export 过）。
     pub env: Vec<(&'static str, Option<String>)>,
@@ -201,11 +272,19 @@ pub(crate) struct AgyLaunch {
 /// 准备在终端里启动某张卡：Key 卡会建好（或更新）它的私有目录。
 pub(crate) fn prepare_launch(provider_id: &str, settings: &Value) -> Result<AgyLaunch, AppError> {
     let projection = AgyProjection::of(settings);
-    if !projection.is_key_mode() {
+    let active = active_provider_id()?;
+    let env = vec![
+        ("GEMINI_API_KEY", projection.api_key.clone()),
+        ("GOOGLE_GEMINI_BASE_URL", projection.base_url.clone()),
+        ("GEMINI_MODEL", None),
+        // A card launch deliberately supplies its own process credentials.
+        ("CC_SWITCH_AGY_USE_PROCESS_ENV", Some("1".to_string())),
+    ];
+    if !projection.is_key_mode() && active.is_none() {
         return Ok(AgyLaunch {
             gemini_dir: None,
             model: projection.model,
-            env: Vec::new(),
+            env,
         });
     }
     let dir = key_profile_dir(provider_id);
@@ -213,10 +292,7 @@ pub(crate) fn prepare_launch(provider_id: &str, settings: &Value) -> Result<AgyL
     Ok(AgyLaunch {
         gemini_dir: Some(dir),
         model: None,
-        env: vec![
-            ("GEMINI_API_KEY", projection.api_key.clone()),
-            ("GOOGLE_GEMINI_BASE_URL", projection.base_url.clone()),
-        ],
+        env,
     })
 }
 
@@ -237,6 +313,20 @@ fn prepare_key_profile(dir: &Path, projection: &AgyProjection) -> Result<(), App
         atomic_write_private(&settings, &bytes)?;
     }
     link_shared_config(&dir.join("config"), &customizations_dir())
+}
+
+/// 授权中心、官方额度和官方模型列表不能继承第三方默认设置。
+pub(crate) fn official_profile_dir() -> Result<PathBuf, AppError> {
+    let dir = agy_dir().join("cc-switch").join("official-profile");
+    prepare_key_profile(
+        &dir,
+        &AgyProjection {
+            api_key: None,
+            base_url: None,
+            model: None,
+        },
+    )?;
+    Ok(dir)
 }
 
 /// `<私有目录>/config` 指向共享的 `~/.gemini/config`。已经是别的真实目录时不动它：
@@ -398,7 +488,7 @@ fn resolve_real_agy(
 }
 
 fn is_real_binary(path: &Path) -> bool {
-    if !path.is_file() || legacy::is_wrapper(path) {
+    if !path.is_file() || launcher::is_launcher(path) || legacy::is_wrapper(path) {
         return false;
     }
     #[cfg(unix)]
@@ -603,18 +693,16 @@ mod integration_tests {
     use crate::provider::Provider;
     use crate::services::provider::agy_direct;
     use crate::store::AppState;
+    use crate::test_support::TestHome;
     use serial_test::serial;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Arc;
 
-    struct HomeGuard(tempfile::TempDir, Option<std::ffi::OsString>);
+    /// A test home that also disarms any failpoint before the home goes away.
+    struct HomeGuard(TestHome);
     impl HomeGuard {
         fn new() -> Self {
-            let dir = tempfile::tempdir().unwrap();
-            let previous = std::env::var_os("CC_SWITCH_TEST_HOME");
-            std::env::set_var("CC_SWITCH_TEST_HOME", dir.path());
-            crate::settings::reload_settings().unwrap();
-            Self(dir, previous)
+            Self(TestHome::new())
         }
         fn path(&self) -> &Path {
             self.0.path()
@@ -623,11 +711,6 @@ mod integration_tests {
     impl Drop for HomeGuard {
         fn drop(&mut self) {
             failpoint::crash_at(None);
-            match self.1.take() {
-                Some(value) => std::env::set_var("CC_SWITCH_TEST_HOME", value),
-                None => std::env::remove_var("CC_SWITCH_TEST_HOME"),
-            }
-            let _ = crate::settings::reload_settings();
         }
     }
 
@@ -695,7 +778,7 @@ mod integration_tests {
 
         // A pointer left by an older version is neither re-applied by a full
         // sync nor a reason to refuse deleting the card.
-        db.set_current_provider("agy", "login").unwrap();
+        db.set_current_provider(&AppType::Agy, "login").unwrap();
         if let Err(error) = ProviderService::sync_current_to_live(&state) {
             assert!(!error.to_string().contains("provider/agy"), "{error}");
         }
@@ -785,7 +868,7 @@ mod integration_tests {
         let _home = HomeGuard::new();
         let db = Database::memory().unwrap();
         let row = relay("relay one");
-        db.save_provider("agy", &row).unwrap();
+        db.save_provider(&AppType::Agy, &row).unwrap();
         let launch = prepare_launch(&row.id, &row.settings_config).unwrap();
         let dir = launch.gemini_dir.unwrap();
         let logs = dir.join("antigravity-cli/brain/abc-123/.system_generated/logs");
@@ -847,12 +930,12 @@ mod integration_tests {
         assert!(
             !crate::services::ProviderService::import_default_config(&state, AppType::Agy).unwrap()
         );
-        assert!(db.get_all_providers("agy").unwrap().is_empty());
+        assert!(db.get_all_providers(&AppType::Agy).unwrap().is_empty());
 
         // A stored provider is not applied by a full sync either.
         let blank = provider("blank", json!({"env":{},"config":{}}), false);
-        db.save_provider("agy", &blank).unwrap();
-        db.set_current_provider("agy", "blank").unwrap();
+        db.save_provider(&AppType::Agy, &blank).unwrap();
+        db.set_current_provider(&AppType::Agy, "blank").unwrap();
         let result = crate::services::ProviderService::sync_current_to_live(&state);
         if let Err(error) = &result {
             assert!(!error.to_string().contains("provider/agy"), "{error}");
@@ -875,7 +958,10 @@ mod integration_tests {
             crate::services::ProviderService::import_default_config(&state, AppType::Agy).unwrap()
         );
         // The key never lives in a file, so anything imported is agy's own login.
-        let imported = db.get_provider_by_id("default", "agy").unwrap().unwrap();
+        let imported = db
+            .get_provider_by_id("default", &AppType::Agy)
+            .unwrap()
+            .unwrap();
         assert_eq!(imported.category.as_deref(), Some("official"));
         assert!(agy_direct::is_official(&imported));
     }

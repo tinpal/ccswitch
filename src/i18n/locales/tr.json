@@ -25,7 +25,6 @@
     "success": "Başarı",
     "error": "Hata",
     "unknown": "Bilinmiyor",
-    "enterValidValue": "Lütfen geçerli bir değer girin",
     "clear": "Temizle",
     "format": "Biçim",
     "formatSuccess": "Başarıyla biçimlendirildi",
@@ -61,7 +60,9 @@
   "apiKeyInput": {
     "placeholder": "API Anahtarını Girin",
     "show": "API Anahtarını Göster",
-    "hide": "API Anahtarını Gizle"
+    "hide": "API Anahtarını Gizle",
+    "copied": "API anahtarı kopyalandı",
+    "copyFailed": "API anahtarı kopyalanamadı"
   },
   "jsonEditor": {
     "mustBeObject": "Yapılandırma bir dizi veya başka türde değil, JSON nesnesi olmalıdır",
@@ -142,7 +143,6 @@
     "adoptCatalog": "CC Switch’in model kataloğunu kullanın",
     "adoptCatalogDone": "Artık CC Switch’in model kataloğunu kullanıyoruz. Uygulamak için Codex uygulamasını yeniden başlatın",
     "adoptCatalogFailed": "CC Switch’in model kataloğuna geçilemedi: {{error}}",
-    "noRoutingSupport": "Yönlendirme Desteği Yok",
     "blockedByProxyHint": "Yönlendirme modunda resmi bir sağlayıcıya geçilemiyor",
     "editProvider": "Sağlayıcıyı Düzenle",
     "editProviderHint": "Yapılandırma, güncellemeden hemen sonra mevcut sağlayıcıya uygulanacaktır.",
@@ -204,6 +204,8 @@
       "extraArgsPlaceholder": "örn. --debug --append-system-prompt \"Kısa yanıt ver\"",
       "extraArgsHint": "Başlatma komutunun sonuna eklenir ve yalnızca bu terminal için geçerlidir. Boşlukla ayırın; boşluk içeren değerleri tırnak içine alın.",
       "agySwitchTitle": "Bu işlem agy'nin oturum açma hesabını değiştirir",
+      "agyBindingMissing": "Bu karta bağlı Antigravity hesabı bu bilgisayarda yok. Hesabı Hesaplar bölümünden ekleyin veya bu başlatma için agy'nin mevcut oturumunu kullanın.",
+      "agyUseCurrentLogin": "Bu başlatma için agy'nin mevcut oturumunu kullan",
       "agySwitchBody": "Terminal açılmadan önce agy'nin oturumu {{account}} hesabına geçirilir; bundan sonra başlatılan agy oturumları bu hesabı kullanır.",
       "agySwitchRunning": "agy çalışıyor: açık agy oturumları önceki hesabı kullanmaya devam eder ve hesabı yeniden kaydedebilir. Mümkünse önce agy oturumlarını kapatın.",
       "isolationBodyCopilot": "Bu terminaldeki copilot, yalnızca bu oturum için --model ile \"{{name}}\" sağlayıcısının ilk modeliyle başlar. Uç nokta ve anahtar Copilot'un providers.json dosyasından okunur; diğer terminaller de /model ile seçebilir."
@@ -224,16 +226,19 @@
     "form": {
       "agy": {
         "endpointHelp": "Google'ın varsayılan API'sini kullanmak için boş bırakın. Üçüncü taraf uç noktalar Gemini API'sini ve agy'nin yerleşik Gemini modellerini desteklemelidir.",
-        "modelHelp": "Model listesindeki görünen adı kullanın (Modelleri Getir). Yalnızca bu oturum için geçerlidir.",
-        "keyFieldsHint": "Model, anahtar ve uç nokta yalnızca \"Terminal Aç\" tarafından kullanılır ve Antigravity’nin kendi ayarlarına hiçbir zaman yazılmaz.",
-        "envFile": "Başlatıcı ortam değişkenleri",
-        "envFileHint": "agy, sağlayıcı kartındaki \"Terminal Aç\" seçeneğiyle başlatıldığında CC Switch API anahtarını ve uç noktasını yalnızca o agy sürecine iletir; hiçbir dosyaya yazmaz. Diğer ortam değişkenleri uygulanmaz.",
+        "modelHelp": "Model listesinden bir görünen ad seçin. Kart varsayılan yapıldığında model Antigravity ayarlarına kaydedilir.",
+        "keyFieldsHint": "Varsayılan kartın modeli Antigravity ayarlarına yazılır. Özel agy başlatıcısı anahtarı ve uç noktayı kalıcı olarak kaydeder ve normal terminallerde de yükler.",
+        "envFile": "Kalıcı başlatma yapılandırması",
+        "envFileHint": "Varsayılan seçildikten sonra yeni terminallerdeki agy bu anahtarı ve uç noktayı yükler; Gemini CLI etkilenmez. İlk kayıt varsayılanı belirler; sonraki kayıtlarda varsayılan kart güncellenir. Diğer ortam değişkenleri uygulanmaz.",
         "configJson": "Model yapılandırması (CC Switch biçimi)",
-        "configJsonHint": "Burada yalnızca model ayarları desteklenir. Diğer Antigravity seçeneklerini agy'de değiştirin; MCP'yi MCP panelinden yönetin.",
+        "configJsonHint": "Model adı Antigravity settings.json dosyasına yazılır. Diğer ayarlar korunur; bunları agy içinde, MCP ayarlarını MCP panelinde yönetin.",
         "account": "Hesap",
         "accountFollow": "agy'nin mevcut oturum açma hesabını kullan",
         "accountMissing": "Bu bilgisayarda bulunmayan hesap",
-        "accountHelp": "Bir hesap seçildiğinde Terminal Aç, önce agy'nin oturumunu bu hesaba geçirir (bu değişiklik genel olarak geçerlidir: bundan sonra başlatılan agy oturumları bu hesabı kullanır). Hesapları Kimlik Doğrulama Merkezi'ne ekleyin."
+        "accountHelp": "Varsayılan yapma veya terminali açma işlemi bağlı hesaba geçer. Varsayılan kartın yeni hesap bağlantısı kaydedildiğinde de uygulanır. Hesapları Yetkilendirme Merkezi'nden ekleyin.",
+        "setDefault": "Varsayılan yap",
+        "defaultProvider": "Terminal varsayılanı",
+        "persistentHint": "Varsayılan kart yeni terminallerdeki agy için de geçerlidir. Kaydetmek ayarları günceller; Terminal Aç ile geçici olarak başka bir kart kullanılabilir."
       },
       "gemini": {
         "model": "Model",
@@ -241,17 +246,19 @@
         "oauthHint": "Google’ın resmî hizmeti kişisel OAuth kimlik doğrulaması kullanır; API anahtarı girmeniz gerekmez. İlk kullanımda oturum açmanız için tarayıcı otomatik açılır.",
         "apiKeyPlaceholder": "Gemini API Anahtarını girin"
       },
+      "managedAccount": {
+        "label": "Oturum açma yöntemi",
+        "missing": "Bu bilgisayarda bulunmayan hesap",
+        "reauthBadge": "Yeniden oturum açılması gerekiyor"
+      },
       "claudeAccount": {
-        "label": "Sign-in method",
         "default": "Follow Claude Code login",
         "defaultDescription": "The account changes with the current Claude Code login",
-        "missing": "Account not on this computer",
         "manage": "Add or manage Claude accounts",
         "helpTerminal": "The Claude config folder is overridden in Settings, so switching to this card doesn't change Claude Code's sign-in. Use Open Terminal on the card to use the selected account.",
         "helpWsl": "The Claude config folder is in WSL, where Claude accounts aren't supported yet. Switching to this card doesn't change Claude Code's sign-in.",
         "help": "Switching to this card changes Claude Code's sign-in to the selected account right away, including sessions already running. To use several accounts at once, use Open Terminal on the card.",
         "claudeAccount": "Claude account",
-        "reauthBadge": "Re-login required",
         "terminalHint": "Use via Open Terminal",
         "wslHint": "Not supported in WSL",
         "plan": {
@@ -263,6 +270,13 @@
           "teamPremium": "Team Premium",
           "enterprise": "Enterprise"
         }
+      },
+      "grokAccount": {
+        "default": "Grok CLI oturumunu kullan",
+        "defaultDescription": "Grok CLI'nin oturum açtığı hesap kullanılır",
+        "manage": "xAI hesaplarını ekle veya yönet",
+        "help": "Bu karta geçtiğinizde Grok CLI'nin oturumu (~/.grok/auth.json) seçilen hesaba geçer. Önceden oturum açılmış hesap önce Kimlik Doğrulama Merkezi'ne kaydedilir ve \"Grok CLI oturumunu kullan\" kartına geri döndüğünüzde geri yüklenir.",
+        "xaiAccount": "xAI hesabı"
       }
     },
     "duplicateLiveIdsLoadFailed": "Sağlayıcı tanımlayıcıları yapılandırmadan okunamadı. Lütfen yapılandırmayı düzeltip tekrar deneyin.",
@@ -281,12 +295,10 @@
     "editCurrentNotice": "Bu, kullanımda olan sağlayıcıdır. Kaydetme hemen etkili olur; sonraki istek yeni ayarları kullanır."
   },
   "claudeCode": {
-    "needsRouting": "Yönlendirme Gerekiyor",
-    "noRoutingSupport": "Yönlendirme Desteği Yok"
+    "needsRouting": "Yönlendirme Gerekiyor"
   },
   "codex": {
     "needsRouting": "Yönlendirme Gerekiyor",
-    "noRoutingSupport": "Yönlendirme Desteği Yok",
     "officialRouting": "Resmi Hesap Yönlendirme",
     "nativeLogin": "Codex Oturum aç",
     "followCodexLogin": "Codex girişini takip edin",
@@ -322,7 +334,7 @@
     "supports1mShort": "1 milyon",
     "directModelListTitle": "Model Listesi",
     "directModelListCollapsedHint": "Yerel Claude modeli sağlayıcılarında buna genellikle gerek yoktur. Claude Desktop, /v1/models uç noktasını otomatik sorgular.",
-    "directModelListHint": "Claude Desktop için kullanılabilen Sonnet, Opus ve Haiku modellerini yapılandırın. Claude Desktop’ın /v1/models uç noktasını otomatik sorgulaması için boş bırakın. 1M seçeneğini işaretlemek, 1 milyon token bağlam desteğini bildirir.",
+    "directModelListHint": "Claude Desktop için kullanılabilen Sonnet, Opus ve Haiku modellerini yapılandırın. Doğrudan modda boş bırakırsanız Claude Desktop /v1/models uç noktasını otomatik sorgular; yönlendirme modunda boş liste yalnızca varsayılan Claude model adlarını sunar, sağlayıcının modellerini kullanmak için buraya girin. 1M seçeneğini işaretlemek, 1 milyon token bağlam desteğini bildirir.",
     "directModelInvalid": "Doğrudan modeller Claude Desktop tarafından tanınan Sonnet / Opus / Haiku model kimliklerini kullanmalıdır",
     "addModel": "Model ekle",
     "addRoute": "Model ekle",
@@ -338,14 +350,11 @@
       "tooltip": {
         "active": "Claude Desktop yerel yönlendirme çalışıyor - {{address}}:{{port}}",
         "inactive": "Model eşlemeye veya biçim dönüştürmeye ihtiyaç duyan sağlayıcılar için Claude Desktop yerel yönlendirmeyi açın. Yapılandırılmış adres: {{address}}:{{port}}"
-      },
-      "stopBlockedByTakeover": "Diğer uygulamalar hâlâ Yönlendirme modunda. Yönlendirme hizmetini durdurmadan önce onları Doğrudan bağlantı moduna döndürün."
+      }
     }
   },
   "notifications": {
     "providerAdded": "Sağlayıcı eklendi",
-    "providerSaved": "Sağlayıcı yapılandırması kaydedildi",
-    "providerDeleted": "Sağlayıcı başarıyla silindi",
     "switchSuccess": "Geçiş başarılı!",
     "codexRestartRequired": "Başarıyla değiştirildi. Değişiklikleri uygulamak için istemciyi yeniden başlatın.",
     "geminiRestartRequired": "Başarıyla değiştirildi. Değişiklikleri uygulamak için Gemini CLI'yi yeniden başlatın.",
@@ -356,12 +365,9 @@
     "removeFromConfigFailed": "Sağlayıcı kaldırılamadı",
     "switchFailedTitle": "Geçiş başarısız oldu",
     "switchFailed": "Geçiş başarısız oldu: {{error}}",
-    "autoImported": "Mevcut yapılandırmadan oluşturulan varsayılan sağlayıcı",
     "addFailed": "Sağlayıcı eklenemedi: {{error}}",
     "saveFailed": "Kaydetme başarısız oldu: {{error}}",
     "saveFailedGeneric": "Kaydetme başarısız oldu, lütfen tekrar deneyin",
-    "appliedToClaudePlugin": "Claude eklentisine uygulandı",
-    "removedFromClaudePlugin": "Claude eklentisinden kaldırıldı",
     "syncClaudePluginFailed": "Claude eklentisinin eşitlemeu başarısız oldu",
     "skipClaudeOnboardingFailed": "Claude Code ilk çalıştırma onayı atlanamadı",
     "clearClaudeOnboardingSkipFailed": "Claude Code ilk çalıştırma onayı geri yüklenemedi",
@@ -380,8 +386,6 @@
     "proxyReasonDesktopMapping": "model eşlemesi kullanıyor (Claude Desktop yalnızca Claude model adlarını kabul eder)",
     "proxyReasonManagedOAuth": "yönetilen OAuth oturum açma bilgilerini kullanır (yerel yönlendirme tarafından enjekte edilen token)",
     "proxyReasonRoutingRequired": "istekleri işlemek için yerel yönlendirme gerektirir",
-    "openAIFormatHint": "Bu sağlayıcı OpenAI uyumlu format kullanıyor ve yönlendirme hizmetinin etkinleştirilmesini gerektiriyor",
-    "copilotProxyHint": "GitHub Copilot, bir Claude sağlayıcısı olarak her zaman yerel yönlendirme gerektirir; yönlendirme, mevcut modele göre Sohbet Tamamlamalarını veya Yanıtlarını otomatik olarak seçer.",
     "openLinkFailed": "Bağlantı açılamadı",
     "openclawModelsRegistered": "Modeller /model listesine kaydedildi",
     "openclawDefaultModelSet": "Varsayılan model olarak ayarla",
@@ -390,6 +394,7 @@
     "openclawModelNotFound": "Seçilen model artık mevcut değil. Yenileyin ve tekrar deneyin.",
     "backfillWarning": "Başarılı bir şekilde geçiş yapıldı ancak değişiklikler önceki sağlayıcıya kaydedilemedi",
     "codexAuthCleanupFailed": "Başarılı bir şekilde geçiş yapıldı ancak auth.json kaldırılamadı; resmi oturum açma kimlik bilgileri hâlâ diskte; bunları kaldırmak için auth.json'u Codex yapılandırma dizininden silin",
+    "omoVariantCleanupFailed": "Geçiş başarılı, ancak diğer OMO varyantının (OMO / OMO Slim) yapılandırma dosyası silinemedi, bu yüzden OpenCode ikisini birden yükleyebilir; dosyayı OpenCode yapılandırma dizininden elle silin",
     "windowControlFailed": "Pencere kontrolü başarısız oldu: {{error}}",
     "officialBlockedByProxy": "Yerel yönlendirme etkinken resmi sağlayıcıya geçilemez. Yönlendirmenin resmi API'lerle kullanılması hesabın yasaklanmasına neden olabilir.",
     "proxyOfficialWarning": "Mevcut sağlayıcı {{name}} resmidir. Yerel yönlendirmeyi kullanmadan önce üçüncü taraf bir sağlayıcıya geçmeyi düşünün.",
@@ -475,10 +480,7 @@
     "tabProxy": "Yönlendirme",
     "authCenter": {
       "description": "Sağlayıcı olarak GitHub Copilot, ChatGPT ve xAI aboneliklerini kullanın. Yönlendirme hizmeti kimlik bilgilerini enjekte eder, böylece bu sağlayıcılar Yönlendirme modunda çalışır (Codex'in resmî oturum açma entegrasyonu hariç). Antigravity hesapları agy'nin resmî oturum açma hesabını değiştirir.",
-      "beta": "beta",
-      "copilotDescription": "GitHub Copilot hesaplarını yönetin",
-      "codexOauthDescription": "ChatGPT hesaplarını yönetin",
-      "xaiOauthDescription": "xAI / Grok hesaplarını yönetin"
+      "beta": "beta"
     },
     "advanced": {
       "configDir": {
@@ -488,12 +490,8 @@
       "proxy": {
         "title": "Yerel Yönlendirme",
         "description": "Yönlendirme hizmeti geçişini kontrol edin, durumu ve bağlantı noktası bilgilerini görüntüleyin",
-        "enableFeature": "Ana Sayfada Yönlendirme Geçişini Göster",
-        "enableFeatureDescription": "Etkinleştirildiğinde yönlendirme ve yedek sağlayıcıya geçiş geçişleri ana sayfanın üst kısmında görünecektir",
         "enableStackMode": "Birleştirme modu anahtarını ana sayfada göster",
-        "enableStackModeDescription": "Açık olduğunda, Claude Code ve Codex için ana sayfa anahtarı Birleştirme moduna dönüşür: OpenCode'deki gibi birkaç sağlayıcı ekleyin ve bunların tüm modelleri istemcinin model listesinde görünür (Codex'nin önce yeniden başlatılması gerekir). Yedek sağlayıcıya geçiş yok. Bu ve yerel yönlendirme anahtarı birbirini dışlar; geçiş, önce Claude Code ve Codex uygulamasını doğrudan yönlendirmeye gönderir",
         "enableFailoverToggle": "Yedek Sağlayıcıya Geçiş Geçişini Ana Sayfada Göster",
-        "enableFailoverToggleDescription": "Etkinleştirildiğinde, yedek sağlayıcıya geçiş geçişi ana sayfanın üst kısmında bağımsız olarak görünecektir",
         "running": "Çalışıyor",
         "stopped": "Durduruldu"
       },
@@ -526,7 +524,6 @@
         "description": "API isteği uyumluluk sorunlarını otomatik olarak düzeltin",
         "enabled": "Uyumluluk düzelticiyi etkinleştir",
         "requestGroup": "İstek düzeltme",
-        "responseGroup": "Yanıt düzeltme",
         "thinkingSignature": "Düşünme imzası düzeltme",
         "thinkingSignatureDescription": "Anthropic tipi bir sağlayıcı, düşünce imzası uyumsuzluğu veya yasa dışı istek hataları döndürdüğünde, düşünmeyle ilgili uyumsuz blokları otomatik olarak kaldırır ve aynı sağlayıcıyla bir kez daha dener",
         "thinkingBudget": "Düşünme bütçesi düzeltme",
@@ -614,6 +611,9 @@
       "safetyBackupId": "Güvenlik Yedekleme Kimliği",
       "intervalLabel": "Otomatik Yedekleme Aralığı",
       "retainLabel": "Yedekleme Saklama",
+      "maxTotalLabel": "Yedekleme Boyut Sınırı",
+      "maxTotalUnlimited": "Sınırsız",
+      "maxTotalHint": "Varsayılan olarak kapalıdır. Ayarlandığında, yedekleme klasörü bu boyutu aştığında en eski yedeklerden başlanarak silinir. En yeni yedek ve geri yüklemenin kullandığı yedek her zaman korunur; bu yüzden tek bir yedek sınırdan büyükse klasör sınırın üzerinde kalabilir. Bir sonraki yedeklemede veya günlük bakımda uygulanır.",
       "intervalDisabled": "Devre dışı",
       "intervalHours": "{{hours}} saat",
       "intervalDays": "{{days}} gün",
@@ -836,10 +836,8 @@
       "enabledHint": "Manuel ve otomatik bulut işlemleri için S3 eşitlemeunu açın.",
       "mutualExclusionTitle": "Eşitleme Türünü Değiştir",
       "mutualExclusionMessage": "S3 eşitlemeunun etkinleştirilmesi mevcut WebDAV eşitlemeunu devre dışı bırakacaktır. Devam etmek?",
-      "mutualExclusionMessageReverse": "WebDAV eşitlemeunun etkinleştirilmesi mevcut S3 eşitlemeunu devre dışı bırakacaktır. Devam etmek?",
       "mutualExclusionFailed": "Eşitleme türü değiştirilemedi: {{error}}",
       "testConnection": "Bağlantıyı Test Et",
-      "connectionOk": "S3 bağlantısı başarılı",
       "test": "Bağlantıyı Test Et",
       "testing": "Test ediliyor...",
       "testSuccess": "S3 bağlantısı başarılı",
@@ -866,6 +864,15 @@
       "incompatibleVersion": "Uzak veriler uyumlu değil (sürüm {{version}}). Bu istemci v2 / db-v6 protokolünü destekler.",
       "unsaved": "Kaydedilmemiş",
       "saved": "Kaydedildi",
+      "clear": "Yapılandırmayı temizle",
+      "clearing": "Temizleniyor...",
+      "clearSuccess": "Bu cihazdaki S3 yapılandırması temizlendi",
+      "clearFailed": "Yapılandırma temizlenemedi: {{error}}",
+      "clearConfirm": {
+        "title": "S3 yapılandırmasını temizle",
+        "message": "Kayıtlı S3 bölgesi, bucket, erişim anahtarı, gizli anahtar, uç nokta ve uzak klasör bu cihazdan silinir ve otomatik eşitleme durdurulur. Bucket'a önceden yüklenmiş veriler silinmez.",
+        "confirm": "Temizle"
+      },
       "unsavedChanges": "Lütfen önce yapılandırmayı kaydedin",
       "saveBeforeSync": "Yüklemeyi/indirmeyi etkinleştirmek için önce yapılandırmayı kaydedin.",
       "fetchingRemote": "Uzak bilgiler getiriliyor...",
@@ -901,6 +908,7 @@
     "languageOptionTurkish": "Türkçe",
     "languageOptionKorean": "한국어",
     "languageOptionRussian": "Русский",
+    "languageOptionGerman": "Deutsch",
     "windowBehavior": "Pencere Davranışı",
     "windowBehaviorHint": "Pencere simge durumuna küçültme ve Claude eklenti entegrasyon ilkelerini yapılandırın.",
     "launchOnStartup": "Sistem açılışında başlat",
@@ -912,6 +920,14 @@
     "minimizeToTrayDescription": "İşaretlendiğinde kapat düğmesine basıldığında sistem tepsisinde gizlenir, aksi halde uygulama doğrudan çıkar.",
     "useAppWindowControls": "Uygulama düzeyinde pencere kontrollerini etkinleştir",
     "useAppWindowControlsDescription": "Uygulama başlığındaki yerleşik küçültme, büyütme/geri yükleme ve kapatma düğmelerini kullanın.",
+    "copilotVscode": {
+      "enable": "VS Code Copilot uzantısına uygula",
+      "description": "CLI'ye eklenen modelleri ve API anahtarlarını algılanan tüm VS Code profillerine otomatik uygular. Sağlayıcı değişiklikleri de otomatik eşitlenir.",
+      "pending": "VS Code model eşitlemesi bekliyor",
+      "pendingDescription": "VS Code önceki yapılandırmayı kullanıyor olabilir. Son değişiklikleri eşitlemek için yeniden deneyin.",
+      "noTargets": "VS Code yapılandırması bulunamadı. VS Code'u bir kez başlatıp yeniden deneyin.",
+      "failed": "VS Code Copilot eşitlenemedi"
+    },
     "enableClaudePluginIntegration": "Claude Code uzantısına uygula",
     "enableClaudePluginIntegrationDescription": "Etkinleştirildiğinde VS Code Claude Code uzantı sağlayıcısı bu uygulamayla geçiş yapacak",
     "skipClaudeOnboarding": "Claude Code ilk çalıştırma onayını atla",
@@ -954,10 +970,6 @@
     "appVisibility": {
       "title": "Ana Sayfa Ekranı",
       "description": "Ana sayfada hangi uygulamaların gösterileceğini seçin",
-      "claudeDesc": "Anthropic Claude Code CLI",
-      "codexDesc": "OpenAI Codex CLI",
-      "geminiDesc": "Google Gemini CLI",
-      "opencodeDesc": "OpenCode CLI",
       "showProfileSwitcher": "Proje değiştiriciyi göster",
       "showProfileSwitcherDescription": "Proje değiştiriciyi ana sayfa başlığında göster",
       "showProviderSearch": "Sağlayıcı aramasını göster",
@@ -966,7 +978,6 @@
     "terminal": {
       "title": "Tercih edilen terminal",
       "description": "Terminal düğmesine tıklandığında hangi terminal uygulamasının kullanılacağını seçin",
-      "fallbackHint": "Seçilen terminal kullanılamıyorsa sistem varsayılanı kullanılacaktır",
       "options": {
         "macos": {
           "terminal": "Terminal.app",
@@ -994,28 +1005,18 @@
         }
       }
     },
-    "configDirectoryOverride": "Yapılandırma Dizinini Geçersiz Kılma (Gelişmiş)",
     "configDirectoryDescription": "WSL gibi ortamlarda Claude Code veya Codex kullanırken, sağlayıcı verilerini ana ortamla tutarlı tutmak için yapılandırma dizinini WSL'deki dizine manuel olarak belirtebilirsiniz.",
     "appConfigDir": "CC Switch Yapılandırma Dizini",
     "appConfigDirDescription": "CC Switch yapılandırması için depolama konumunu özelleştirin (yapılandırma eşitlemeunu etkinleştirmek için bulut eşitleme klasörünü işaretleyin)",
     "browsePlaceholderApp": "örneğin, C:\\Users\\Administrator\\.cc-switch",
-    "claudeConfigDir": "Claude Code Yapılandırma Dizini",
     "claudeConfigDirDescription": "Claude yapılandırma dizinini (settings.json) geçersiz kılın. Özel dizinler .claude.json'u (MCP) dizinin içinde saklar; varsayılan ~/.claude dizini Claude Code'nin bölünmüş ~/.claude.json yolunu korur.",
-    "codexConfigDir": "Codex Yapılandırma Dizini",
     "codexConfigDirDescription": "Codex yapılandırma dizinini geçersiz kılın.",
-    "geminiConfigDir": "Gemini Yapılandırma Dizini",
     "geminiConfigDirDescription": "Gemini yapılandırma dizinini (.env) geçersiz kılın.",
-    "grokConfigDir": "Grok Build Yapılandırma Dizini",
     "grokConfigDirDescription": "Grok Build yapılandırma dizinini (config.toml) geçersiz kılın.",
-    "opencodeConfigDir": "OpenCode Yapılandırma Dizini",
     "opencodeConfigDirDescription": "OpenCode yapılandırma dizinini (opencode.json / opencode.jsonc) geçersiz kılın.",
-    "openclawConfigDir": "OpenClaw Yapılandırma Dizini",
     "openclawConfigDirDescription": "OpenClaw yapılandırma dizinini (openclaw.json) geçersiz kılın.",
-    "hermesConfigDir": "Hermes Yapılandırma Dizini",
     "hermesConfigDirDescription": "Hermes yapılandırma dizinini (config.yaml) geçersiz kılın.",
-    "piConfigDir": "Pi Yapılandırma Dizini",
     "piConfigDirDescription": "Pi yapılandırma dizinini (models.json, talimat dosyaları, istemler, beceriler ve oturumlar) geçersiz kılın.",
-    "ompConfigDir": "Oh My Pi Yapılandırma Dizini",
     "browsePlaceholderClaude": "ör. /home/<your-username>/.claude",
     "browsePlaceholderCodex": "ör. /home/<your-username>/.codex",
     "browsePlaceholderGemini": "ör., /home/<your-username>/.gemini",
@@ -1026,6 +1027,7 @@
     "browsePlaceholderPi": "ör. /home/<your-username>/.pi/agent",
     "browsePlaceholderOmp": "ör. /home/<your-username>/.omp/agent",
     "browsePlaceholderDsh": "örn. /home/<kullanıcı-adınız>/.dsh",
+    "browsePlaceholderZcode": "örn. /home/<kullanıcı-adınız>/.zcode",
     "browseDirectory": "Dizine Göz Atın",
     "resetDefault": "Varsayılan dizine sıfırla (kaydettikten sonra etkili olur)",
     "checkForUpdates": "Güncellemeleri Kontrol Et",
@@ -1110,6 +1112,7 @@
     "toolUpgradeUnanchoredHint": "Komut satırınızın hangi yüklemeyi kullandığı belirlenemiyor; varsayılan yükseltme komutunu çalıştıracaktır (PATH'deki ilk npm'ye yüklenebilir).",
     "toolUpgradeUnmanagedTitle": "Bu araçların yükseltilmesi atlandı",
     "toolUpgradeUnmanagedDetail": "{{tool}} ({{path}}), npm veya tanınan bir yükleyici tarafından kurulmadığından CC Switch, onu nasıl yükselteceğini söyleyemez. Kurulum şeklinizi yükseltin (örn. Winget, Scoop veya resmi kurulum betiğini yeniden çalıştırın).",
+    "toolUpgradeDesktopManagedDetail": "Bu OpenCode CLI, OpenCode Desktop ile birlikte gelir ve Desktop uygulamasıyla güncellenir.",
     "envBadge": {
       "wsl": "WSL",
       "windows": "Windows",
@@ -1144,11 +1147,9 @@
       "testFailed": "Bağlantı başarısız oldu: {{error}}",
       "pricingDefaultsTitle": "Fiyatlandırma Varsayılanları",
       "pricingDefaultsDescription": "Her uygulamanın fiyatlandırmanın istek modeline mi yoksa yanıt modeline göre mi eşleşeceğini seçin. Yalnızca yerel yönlendirmeden geçen istekler için geçerlidir.",
-      "pricingAppLabel": "Uygulama",
       "pricingModelSourceLabel": "Fiyatlandırma Modeli Kaynağı",
       "pricingModelSourceRequest": "İstek modeli",
       "pricingModelSourceResponse": "Yanıt modeli",
-      "pricingSave": "Fiyatlandırma Varsayılanlarını Kaydet",
       "pricingSaved": "Fiyatlandırma varsayılanları kaydedildi",
       "pricingSaveFailed": "Fiyatlandırma varsayılanları kaydedilemedi: {{error}}",
       "pricingLoadFailed": "Fiyatlandırma varsayılanları yüklenemedi: {{error}}"
@@ -1170,6 +1171,46 @@
     },
     "data": {
       "location": "Konum"
+    },
+    "ipDiagnostics": {
+      "title": "IP tanılama",
+      "scope": "Seçilen ağ yolunun çıkış bilgilerini inceleyin. Bu örnekler DNS veya tarayıcı yalıtımını doğrulamaz ve hesap kısıtlamalarını öngörmez.",
+      "exitScope": "Burada gösterilen, CC Switch'in seçilen rota üzerinden kontrol hizmetlerine bağlanırken kullandığı çıkıştır ve diğer uygulamalarınkinden farklı olabilir: Doğrudan modda Claude Code ve Codex gibi istemciler kendi proxy ayarlarını kullanır; alan adına göre kural uygulayan bir proxy aracı da yapay zekâ hizmetlerini ve bu kontrol hizmetlerini farklı düğümlerden geçirebilir.",
+      "route": "Ağ yolu",
+      "saved": "Kayıtlı genel proxy",
+      "custom": "Geçici proxy",
+      "proxyUrl": "Geçici proxy URL’si",
+      "explicitRoute": "İstekler kayıtlı ayarlar değiştirilmeden bu proxy üzerinden gönderilir. Proxy başarısız olursa doğrudan bağlantıya geçilmez.",
+      "systemRoute": "Proxy belirtilmedi: CC Switch’in sistem proxy davranışı izlenir. Sistem proxy’si veya doğrudan bağlantı kullanılabilir.",
+      "settingsError": "Kayıtlı proxy yüklenemedi. Yeniden deneyin veya geçici proxy seçin.",
+      "privacy": "Yalnızca kontrol düğmesine tıkladığınızda çalışır. icanhazip.com ve ipify.org adreslerine istek gönderir, ardından konum ve ağ bilgileri için gözlemlenen IP’yi ipwho.is ile paylaşır.",
+      "run": "IP’yi kontrol et",
+      "running": "Kontrol ediliyor…",
+      "invalidProxy": "Geçersiz proxy URL’si. HTTP, HTTPS, SOCKS5 veya SOCKS5H kullanın.",
+      "failed": "Kontrol çalıştırılamadı. Yeniden deneyin.",
+      "unknown": "Bilinmiyor",
+      "checkedAt": "Kontrol zamanı",
+      "incomplete": "Çıkış örneklemesi eksik. Başarısız kontroller güvenli bir ağ yolunun kanıtı değildir.",
+      "consistent": "İki hizmet de aynı çıkış IP’sini gözlemledi. Bu sonuç yalnızca bu istekler için geçerlidir.",
+      "different": "Hizmetler farklı IP’ler gözlemledi. Yönlendirme kuralları veya değişken proxy adresleri buna neden olabilir. Proxy ayarlarınızı kontrol edin.",
+      "locationError": "Konum sorgusu başarısız",
+      "locationIp": "Konumu sorgulanan IP",
+      "country": "Ülke / bölge",
+      "region": "Eyalet / il",
+      "city": "Şehir",
+      "asn": "ASN",
+      "isp": "İnternet sağlayıcısı",
+      "organization": "Kuruluş",
+      "exitTimezone": "IP saat dilimi",
+      "utcOffset": "UTC farkı",
+      "localTimezone": "Yerel saat dilimi",
+      "locationSource": "Konum ve ağ verileri: ipwho.is. Veritabanı tahminleri hatalı olabilir.",
+      "errors": {
+        "network": "Bağlantı başarısız veya zaman aşımına uğradı",
+        "http": "Hizmet bir HTTP hatası döndürdü",
+        "invalidResponse": "Hizmet geçersiz veri döndürdü",
+        "unavailable": "Hizmet veri sağlayamadı"
+      }
     }
   },
   "apps": {
@@ -1361,7 +1402,7 @@
     "keyFieldsHint": "Sağlayıcıyı takip etmek için varsayılan model (models.default) ve işaret ettiği model tablosu; geri kalan her şey Grok Build genel ayarlarıdır ve kaydettikten sonra her sağlayıcı için geçerlidir.",
     "inactiveFieldsHint": "Bu sağlayıcıya daha eski bir sürümle kaydedilmiş; geçiş artık bunları uygulamamaktadır. TOML'yi kopyalamak ve ihtiyacınız varsa yukarıya yapıştırmak için birine tıklayın.",
     "inactiveFieldCopied": "Kopyalandı",
-    "routeOnlySettingsHint": "Aşağıdaki iki ayar yalnızca yönlendirme modunda geçerlidir."
+    "routeOnlySettingsHint": "Aşağıdaki ayarlar yalnızca yönlendirme modunda geçerlidir."
   },
   "sessionManager": {
     "searchPlaceholder": "Başlıkları, klasörleri, ilk/son mesajları veya oturum kimliklerini arayın",
@@ -1370,12 +1411,14 @@
     "contentSearchToggle": "Mesaj metninde ara",
     "contentSearchToggleFailed": "Mesaj metni arama ayarı değiştirilemedi: {{error}}",
     "contentIndexing": "Mesaj metni dizinleniyor ({{processed}}/{{total}}). Metin eşleşmeleri eksik olabilir",
+    "contentSearchFailed": "Metin araması başarısız oldu; şu anda yalnızca başlık, klasör ve ilk/son mesajlarda arama yapılabiliyor",
     "contentHitPrefix": "Metin: ",
     "contentHitMore": " ({{count}} mesaj eşleşiyor)",
     "moreContentHits": "Daha fazla metin eşleşmesi",
     "searchSessions": "Oturumları ara",
     "sessionList": "Oturumlar",
     "unknownDirectory": "Bilinmeyen dizin",
+    "codexChats": "Codex sohbetleri",
     "batchDeleting": "Siliniyor...",
     "loadingSessions": "Oturumlar yükleniyor...",
     "piRelativeSessionDir": "Pi sessionDir, Pi'nin başlatıldığı dizine göredir, dolayısıyla genel bir tarayıcı onu güvenli bir şekilde numaralandıramaz. Burada tüm Pi oturumlarına göz atmak için mutlak bir sessionDir ayarlayın:",
@@ -1438,6 +1481,8 @@
     "selectSessionLabel": "{{title}}'yi seçin",
     "agyDeleteHint": "Çalışma zamanı durumunu da kaldırmak için bu oturumu Antigravity'de silin.",
     "mcodeDeleteHint": "MiniMax Code'de silin",
+    "codebuddyDeleteHint": "Bu oturumu CodeBuddy'da yönetin: arka plan işleri, ekip üyeleri ve dosya geçmişi bu kayda başvurur",
+    "zcodeDeleteHint": "Geçmişin ve kullanım kayıtlarının tutarlı kalması için bu oturumu ZCode içinde silin",
     "groupMeta": "{{count}} oturumları · {{time}}",
     "bucketToday": "Bugün",
     "bucketYesterday": "Dün",
@@ -1575,7 +1620,17 @@
         "prLink": "Bağlantılı Halkla İlişkiler #{{number}}",
         "prLinkPlain": "PR bağlantılı",
         "slashCommand": "{{command}} koştu",
-        "subAgent": "Alt ajan {{name}}"
+        "subAgent": "Alt ajan {{name}}",
+        "goal": "Hedef · {{status}}",
+        "goalPlain": "Hedef",
+        "goalStatus": {
+          "active": "Etkin",
+          "paused": "Duraklatıldı",
+          "blocked": "Engellendi",
+          "usageLimited": "Kullanım sınırına ulaşıldı",
+          "budgetLimited": "Bütçeye ulaşıldı",
+          "complete": "Tamamlandı"
+        }
       },
       "injectedToggle": "Enjekte edilen bağlamı göster",
       "injectedRow": "Bağlam · {{label}} · {{chars}} karakterleri",
@@ -1631,7 +1686,6 @@
       "filterChanges": "Değişiklikler",
       "filterLabel": "Görüntüle",
       "exportMarkdown": "Markdown dosyası olarak dışa aktar",
-      "exportShort": "Dışa aktar",
       "exported": "{{path}}'ye aktarıldı",
       "exportFailed": "Dışa aktarma başarısız oldu: {{error}}",
       "conversationRegion": "Konuşma içeriği",
@@ -1642,6 +1696,7 @@
       "outlineFailed": "Başarısız adımlar var",
       "outlineAborted": "Kesintiye uğradı",
       "outlineNoReply": "Yanıt yok",
+      "chapter": "Bölüm",
       "viewOptions": "Görüntüleme seçenekleri",
       "noChanges": "Bu oturumda dosya değişikliği yok",
       "rawMatch": "Kaynaktaki eşleşmeler",
@@ -1651,25 +1706,15 @@
     "copilotDeleteHint": "Oturum deposunun tutarlı kalması için bu oturumu GitHub Copilot CLI içinde silin"
   },
   "console": {
-    "providerSwitchReceived": "Alınan sağlayıcı değiştirme etkinliği:",
-    "setupListenerFailed": "Sağlayıcı değiştirme dinleyicisi kurulamadı:",
-    "updateProviderFailed": "Güncelleme sağlayıcısı başarısız oldu:",
-    "autoImportFailed": "Otomatik içe aktarma varsayılan yapılandırması başarısız oldu:",
     "openLinkFailed": "Bağlantı açılamadı:",
-    "getVersionFailed": "Sürüm bilgisi alınamadı:",
-    "loadSettingsFailed": "Ayarlar yüklenemedi:",
-    "getConfigPathFailed": "Yapılandırma yolu alınamadı:",
-    "getConfigDirFailed": "Yapılandırma dizini alınamadı:",
-    "detectPortableFailed": "Taşınabilir mod algılanamadı:",
-    "saveSettingsFailed": "Ayarlar kaydedilemedi:",
     "updateFailed": "Güncelleme başarısız oldu:",
     "checkUpdateFailed": "Güncelleme kontrolü başarısız oldu:",
-    "openConfigFolderFailed": "Yapılandırma klasörü açılamadı:",
-    "selectConfigDirFailed": "Yapılandırma dizini seçilemedi:",
-    "getDefaultConfigDirFailed": "Varsayılan yapılandırma dizini alınamadı:",
     "openReleaseNotesFailed": "Sürüm notları açılamadı:"
   },
   "providerForm": {
+    "billingMultiplier": "Sağlayıcı maliyet çarpanı",
+    "billingMultiplierHelp": "Bu sağlayıcıdaki her modelin referans fiyatı, yerel yönlendirmeden geçen isteklerin maliyetini tahmin etmek için bu değerle çarpılır. 0.5 yarı fiyat demektir; 1× için boş bırakın. Yalnızca sonraki istekleri etkiler; doğrudan modda (yönlendirme kapalı) oturum kayıtlarından içe aktarılan kullanım yine 1× olarak sayılır.",
+    "billingMultiplierInvalid": "0 ile 1000 arasında bir sayı girin veya 1× için boş bırakın.",
     "nativeConfig": {
       "title": "Yapılandırma dosyası {{path}} (yalnızca bu sağlayıcı)",
       "hint": "Bu sağlayıcının dosyadaki bölümünü uygulamanın kendi biçiminde gösterir ve kaydettiğinizde oraya yazar. Varsayılan model gibi genel ayarlar burada yer almaz. Buraya yazılan yorumlar kaydedilmez.",
@@ -1703,7 +1748,8 @@
       "tokenplus": "TokenPlus ile yapay zekâ destekli kodlama daha kararlı, ekonomik ve sorunsuz: tek anahtarla birden çok sağlayıcının modellerine erişin, akıllı geçişle kararlılığı koruyun, uygun fiyat seçimi ve önbellek optimizasyonuyla maliyetleri azaltın; faturalandırma, ekip ve veri güvenliğini tek yerden yönetin.",
       "kimi": "Yeni Kimi kullanıcıları ilk başarılı yüklemelerinin %10'unu 1.000 CNY'ye kadar bonus API kredisi olarak geri alırlar.",
       "a6api": "A6API, piyasadaki en düşük fiyatı otomatik olarak seçen, yerleşik gerçek zamanlı fiyat sıralama tablosuna sahip bir token birleştirme platformudur. Sorunsuz ve istikrarlı, kullanımı basit ve sıkıcı fiyat karşılaştırmalarına son. Ücretsiz deneme kredilerinden yararlanmak için şimdi kaydolun!",
-      "sudocode": "Bir SudoCode anahtarıyla Claude Code ve Claude Desktop, Claude Opus 5'i kullanırken Codex, GPT-5.6'yı kullanır. Kaydolun, 726213516 numaralı QQ grubuna katılın ve 10 CNY tutarında deneme kredisi talep etmek için grup sahibiyle iletişime geçin.",
+      "fastaitoken": "FastAIToken, Claude, GPT ve DeepSeek'e tek noktadan erişim sunar; fiyatlar liste fiyatının %6'sına kadar iner ve kurumsal fatura desteklenir.",
+      "sudocode": "SudoCode, Claude Code ve Codex'e ortak tek bir API uç noktası sunar; konsol her isteğin token kullanımını ve maliyetini modele göre gösterir. Kaydolun ve 10 CNY değerinde bir günlük kart almak için 1030742788 numaralı QQ grubuna katılın.",
       "packycode": "PackyCode, CC Switch’in resmi ortağıdır. Bu bağlantıyı kullanarak kaydolun ve %10 indirimden yararlanmak için şarj sırasında \"cc-switch\" promosyon kodunu girin",
       "apikeyfun": "APIKEY.FUN, CC Switch kullanıcıları için özel bir fırsat sunuyor. Kalıcı %5'e varan yükleme indirimlerinden yararlanmak için özel bağlantı aracılığıyla kaydolun.",
       "apinebula": "APINEBULA, CC Switch kullanıcılarına özel bir indirim sunuyor: bağlantıyı kullanarak kaydolun ve %10 indirimden yararlanmak için ilk yükleme sırasında \"ccswitch\" promosyon kodunu girin.",
@@ -1730,6 +1776,7 @@
       "subrouter": "SubRouter, bir anahtarın birden fazla modele ve sağlayıcıya erişmesine olanak tanıyan bir AI aktarma toplayıcıdır.",
       "qiniu": "Qiniu Cloud, çok protokollü bir yapay zeka aktarımıdır: yerel Claude, GPT ve Gemini modelleri için tek bir anahtar; Anthropic, OpenAI ve Gemini API'lerinin tümü desteklenir.",
       "haoai": "hao.ai; geliştiriciler ve ekipler için hızlı ve kararlı, birleşik bir LLM API ağ geçididir. Tek bir anahtarla, OpenAI ve Anthropic uyumlu API'ler üzerinden GPT, Claude, Grok ve diğer önde gelen modellere; model yönlendirme, otomatik yedek geçiş ve tüm isteklerin günlükleriyle erişebilirsiniz. Fiyatlar resmî referans ücretlerinin %15'i kadar düşük olabilir. Bu bağlantı üzerinden kaydolan CC Switch kullanıcıları ilk siparişlerinde %5 bonus bakiye kazanır!",
+      "stringai": "StringAI; yapay zekâ ile kodlama, görsel üretimi, metinden sese ve video üretimine tek noktadan erişim sunan, uygun maliyetli, hızlı ve istikrarlı bir model API platformudur. Özel CC Switch teklifi: Bu bağlantı aracılığıyla kaydolun, ilk 3,74 $'lık yüklemenize ek olarak 3,74 $ bonus kredi kazanın!",
       "fenno": "Fenno.ai, geniş bir ana akım model yelpazesine erişmenizi sağlayan istikrarlı, verimli bir API rölesidir. Özel CC Switch teklifi: Bu bağlantı aracılığıyla 7 gün geçerli, 50$ kredi değerindeki 1,99$ Deneme Planına abone olun!",
       "teamorouter": "TeamoRouter, %90'a varan indirimlerle kurumsal düzeyde bir Agentic LLM ağ geçididir. CC Switch kullanıcılarına özel avantajlar sunar: ilk yüklemenizde %10 indirim için bu bağlantı aracılığıyla yeni bir kullanıcı olarak kaydolun!",
       "ppio": "PPIO, Çin'in önde gelen bağımsız Aracı Bulut sağlayıcısıdır ve her amiral gemisi açık kaynak modeline tek bir API anahtarı aracılığıyla hizmet verir. 10 ¥ değerinde kredi kuponu almak için bu bağlantı aracılığıyla kaydolun ve kimlik doğrulamayı tamamlayın.",
@@ -1844,6 +1891,8 @@
     "requestModelLabel": "İstenilen model",
     "modelOneMHeader": "1 milyon beyan edin",
     "modelOneMLabel": "1 milyon",
+    "copilotOneMUnavailable": "Copilot'ta bu modelin 1M sürümü yok",
+    "copilotOneMMismatch": "Copilot'ta {{models}} için 1M sürümü yok: istekler normal modele geri döner, ancak Claude Code bağlamı hâlâ 1M'ye göre planlar; uzun oturumlar sınırı aşabilir. 1M işaretini kaldırın.",
     "fallbackModelLabel": "Varsayılan geri dönüş modeli",
     "fallbackModelHelpDirect": "ANTHROPIC_MODEL'e yazıldı: Claude Code ana modeliyle başlıyor. Arka plan görevleri bunun yerine Haiku katmanını kullanır.",
     "fallbackModelHelp": "Bu modelde Sonnet, Opus, Fable veya Haiku katmanıyla eşleşmeyen istekler yukarı yönde gönderilir.",
@@ -1903,6 +1952,7 @@
     "directModeFormatSwitch": "Bu biçim doğrudan modda çalışmaz; Bu kartı kullanmak için yönlendirmeye veya Birleştirme'ya geçin."
   },
   "copilot": {
+    "autoModelName": "GitHub Copilot Auto",
     "automaticFormat": "Yönlendirme tarafından otomatik seçilir",
     "automaticFormatHint": "Yönlendirme, her model için Copilot üst akış biçimini seçer; elle belirlenen biçim ayarları yok sayılır.",
     "authSection": "GitHub Copilot Kimlik Doğrulaması",
@@ -1927,12 +1977,10 @@
     "selectAccount": "Hesap Seçin",
     "selectAccountPlaceholder": "Bir GitHub hesabı seçin",
     "useDefaultAccount": "Varsayılan hesabı kullan",
-    "loggedInAccounts": "Oturum açmış hesaplar",
     "defaultAccount": "Varsayılan",
     "selected": "Seçildi",
     "removeAccount": "Hesabı kaldır",
     "setAsDefault": "Varsayılan olarak ayarla",
-    "addAnotherAccount": "Başka bir hesap ekle",
     "retry": "Yeniden dene",
     "copyCode": "Kodu kopyala",
     "migrationFailed": "Eski kimlik doğrulama geçişi başarısız oldu: {{error}}",
@@ -1947,6 +1995,7 @@
     "form": {
       "officialTitle": "Copilot CLI'nin GitHub oturumunu kullanır",
       "officialHint": "\"Terminal aç\", copilot'u bu kartın modeliyle başlatır; Yetki Merkezi'nden bir hesap bağlarsanız o hesapla başlatır.",
+      "followCliLogin": "Copilot CLI'nin kendi oturumunu kullan",
       "byokTitle": "Eklendiğinde Copilot'un providers.json dosyasına yazılır",
       "byokHint": "Ekle, bu sağlayıcıyı ve modellerini Copilot'un kendi providers.json dosyasına yazar (yalnızca kullanıcı hesabınız okuyabilir). Ardından nasıl başlatılırsa başlatılsın copilot, /model içinde \"kart kimliği/model\" seçebilir. Kaldır yalnızca bu sağlayıcının girdilerini siler, dosyanın geri kalanına dokunmaz.",
       "apiFormat": "API biçimi",
@@ -1985,7 +2034,6 @@
     "enterCode": "Kodu tarayıcınıza girin:",
     "accountCount": "{{count}} hesap(lar)ı",
     "selectAccount": "Hesap seçin",
-    "chatgptAccount": "ChatGPT hesabı",
     "accountToUse": "Kullanılacak hesap",
     "signInMethod": "Oturum açma yöntemi",
     "manageAccounts": "Hesapları yönet",
@@ -1995,18 +2043,14 @@
     "explicitSelectionRequired": "Bir oturum açma yöntemi seçin",
     "useDefaultAccount": "Varsayılan hesabı kullan",
     "noneOptionLabel": "Codex girişini takip edin",
-    "reauthDescription": "Tarayıcı oturum açma davranışına uyum sağlamak için bu hesapların, gerekli oturum açma kimlik bilgilerini (id_token) geri yüklemek üzere yeniden oturum açması gerekir. Yeniden kimlik doğrulaması yapıldıktan sonra yönetilen bağlama için kullanılabilirler.",
     "reauthBadge": "Yeniden giriş yapılması gerekiyor",
-    "reauthLogin": "Yeniden giriş yap",
     "reauthSelectHint": "Yönetilen bağlamayı etkinleştirmek için bu hesabın tekrar oturum açması gerekiyor.",
     "reauthNow": "Şimdi yeniden giriş yapın",
     "duplicateAccount": "Bu ChatGPT hesabı zaten eklenmiş. Mevcut hesabı kullanın.",
-    "loggedInAccounts": "Oturum açmış hesaplar",
     "defaultAccount": "Varsayılan",
     "selected": "Seçildi",
     "removeAccount": "Hesabı kaldır",
     "setAsDefault": "Varsayılan olarak ayarla",
-    "addAnotherAccount": "Başka bir hesap ekle",
     "logoutAll": "Tüm hesaplardan çıkış yapın",
     "retry": "Yeniden dene",
     "copyCode": "Kodu kopyala",
@@ -2015,7 +2059,6 @@
     "loginMethod": "Oturum açma yöntemi",
     "browserLogin": "Tarayıcıyla oturum aç",
     "deviceCodeLogin": "Cihaz koduyla oturum aç",
-    "openBrowserLogin": "Tarayıcıda oturum açma sayfasını aç",
     "loginExpired": "Oturum süresi doldu. Lütfen yeniden deneyin."
   },
   "xaiOauth": {
@@ -2026,6 +2069,7 @@
     "selectAccount": "Hesap seçin",
     "selectAccountPlaceholder": "Bir xAI hesabı seçin",
     "useDefaultAccount": "Varsayılan hesabı kullan",
+    "account": "xAI hesabı",
     "accounts": "xAI hesapları",
     "defaultAccount": "Varsayılan",
     "expired": "Kimlik bilgilerinin süresi doldu",
@@ -2069,7 +2113,6 @@
     "testing": "Test etme",
     "addEndpointPlaceholder": "https://api.example.com",
     "done": "Tamam",
-    "noEndpoints": "Uç nokta yok",
     "failed": "Başarısız",
     "enterValidUrl": "Lütfen geçerli bir URL girin",
     "invalidUrlFormat": "Geçersiz URL biçimi",
@@ -2077,12 +2120,7 @@
     "urlExists": "Bu URL zaten mevcut",
     "saveFailed": "Kaydetme başarısız oldu, lütfen tekrar deneyin",
     "loadEndpointsFailed": "Özel uç noktalar yüklenemedi:",
-    "addEndpointFailed": "Özel uç nokta eklenemedi:",
-    "removeEndpointFailed": "Özel uç nokta kaldırılamadı:",
-    "removeFailed": "Kaldırma başarısız oldu: {{error}}",
-    "updateLastUsedFailed": "Uç noktanın son kullanıldığı zaman güncellenemedi",
     "pleaseAddEndpoint": "Lütfen önce bir uç nokta ekleyin",
-    "testUnavailable": "Hız testi kullanılamıyor",
     "noResult": "Sonuç döndürülmedi",
     "testFailed": "Hız testi başarısız oldu: {{error}}",
     "empty": "Uç nokta yok"
@@ -2145,7 +2183,8 @@
     "autoReviewModelMainDefault": "Ana model kendini inceler (varsayılan)",
     "autoReviewModelNoList": "Bu kartta model listesi yok: Codex onayları yalnızca ChatGPT hesaplarına yönlendirme yapan bazı aktarım hizmetlerinin kabul ettiği resmî codex-auto-review modeliyle inceler; diğerleri 404 döndürür. Bir model seçmek için yukarıdaki listeye model ekleyin.",
     "officialSpeedTiersLabel": "Resmî Fast katmanını koru",
-    "officialSpeedTiersHint": "Model listesindeki GPT modellerinde resmî Fast hız katmanını korur; böylece Codex'te Fast seçildiğinde service_tier=priority gönderilir. Bunu yalnızca resmî ChatGPT hesaplarına yönlendiren aktarım hizmetleri (CPA gibi) kabul eder ve kota daha hızlı tükenir; diğer yukarı akışlar reddedebilir veya daha yüksek fiyattan faturalandırabilir. Açıldığında, resmî kart altında yaptığınız Fast seçimi bu sağlayıcıda hemen geçerli olur. Birleştirme modunda kullanılmaz. Değiştirdikten sonra Codex'i yeniden başlatın.",
+    "officialSpeedTiersHint": "Model listesindeki GPT modellerinde resmî Fast hız katmanını korur; böylece Codex'te Fast seçildiğinde service_tier=priority gönderilir. Bunu yalnızca resmî ChatGPT hesaplarına yönlendiren aktarım hizmetleri (CPA gibi) kabul eder ve kota daha hızlı tükenir; diğer yukarı akışlar reddedebilir veya daha yüksek fiyattan faturalandırabilir. Codex masaüstü uygulaması Fast'i yalnızca ChatGPT ile oturum açıkken gösterir: uygulamada oturum açıp Ayarlar'daki \"Doğrudan geçişler için resmi giriş bilgilerini koruyun\" seçeneğini açın (veya yönlendirme modunu kullanın); istekler yine bu karta gider. Oturum açılmadan Fast'i yalnızca Codex CLI kullanabilir (/fast). Açıldığında, resmî kart altında yaptığınız Fast seçimi bu sağlayıcıda hemen geçerli olur. Birleştirme modunda kullanılmaz. Değiştirdikten sonra Codex'i yeniden başlatın.",
+    "officialSpeedTiersNoList": "Bu kartta model listesi yok: Fast katmanı yalnızca model listesindeki GPT modellerine eklenir, bu yüzden şu anda açılamaz. Açmak için yukarıdaki listeye GPT modelleri ekleyin.",
     "modelListHint": "Değişikliklerden sonra Codex uygulamasını yeniden başlatın.",
     "modelListDefaultHelp": "Bu modeller Codex'nin /model menüsünde görünür; ilk satır varsayılan modeldir. Adını resmi bir GPT modelinden alan satırlar resmi girişi kullanır, dolayısıyla görünen adları, pencereleri ve akıl yürütme düzeyleri göz ardı edilir.",
     "addCatalogModel": "Manuel olarak ekle",
@@ -2176,7 +2215,7 @@
     "inactiveFieldCopied": "Kopyalandı",
     "upstreamFormatCopilotRouteHint": "Her mod, Copilot hesap kimlik bilgilerini içeren yönlendirmeyi gerektirir. Seçtiğiniz bir protokol, onu desteklemeyen modeller için açıkça başarısız olur.",
     "maxOutputTokensWarning": "Modelin veya ağ geçidinin gerçek çıkış sınırını aşmayın, aksi halde istekler 400 değerini döndürür.",
-    "routeOnlySettingsHint": "Aşağıdaki iki ayar yalnızca yönlendirme ve Birleştirme modlarında geçerlidir."
+    "routeOnlySettingsHint": "Aşağıdaki ayarlar yalnızca yönlendirme ve Birleştirme modlarında geçerlidir."
   },
   "geminiConfig": {
     "envFile": "Ortam Değişkenleri (.env)",
@@ -2282,6 +2321,7 @@
     "loginWith": {
       "deepseek": "DeepSeek hesabıyla giriş yap",
       "workbuddy": "WorkBuddy hesabıyla giriş yap",
+      "codebuddy": "CodeBuddy hesabıyla giriş yap",
       "kimi": "Kimi hesabıyla oturum aç",
       "claude": "Claude hesabıyla oturum açın",
       "chatgpt": "ChatGPT hesabıyla oturum açın",
@@ -2362,8 +2402,6 @@
     "multiplier": "Çarpan",
     "requestModel": "Talep Modeli",
     "responseModel": "Tepki Modeli",
-    "actualModel": "Gerçek model",
-    "actualModelBadge": "Gerçek {{model}}",
     "noData": "Veri yok",
     "unknownProvider": "Bilinmeyen Sağlayıcı",
     "sessionProvider": {
@@ -2463,8 +2501,8 @@
     "input": "Girdi",
     "output": "Çıktı",
     "cacheWrite": "Yaratılış",
-    "cacheWriteNotReported": "OpenAI protokolü önbellek oluşturmayı ayırt etmez; yalnızca önbellek isabetleri raporlanır",
-    "cacheWritePartial": "Bazı protokoller (örneğin OpenAI) önbellek oluşturulmasını bildirmez; değer eksik olabilir",
+    "cacheWriteNotReported": "Gemini ve Grok Build önbellek oluşturmayı raporlamaz; yalnızca önbellek isabetleri raporlanır",
+    "cacheWritePartial": "Bazı protokoller (örneğin Gemini) önbellek oluşturulmasını bildirmez; değer eksik olabilir",
     "cacheRead": "Vur",
     "baseCost": "Baz",
     "costMultiplier": "Maliyet Çarpanı",
@@ -2536,7 +2574,6 @@
       "configLoadFailed": "Yerel fiyatlandırma yapılandırması yüklenemedi: {{error}}",
       "neverSynced": "Asla",
       "lastSync": "Son eşitleme",
-      "commonStatus": "Ortak modeller",
       "lastError": "Son otomatik eşitleme başarısız oldu: {{error}}",
       "localFile": "Yerel fiyatlandırma dosyası",
       "openFolder": "Klasörü aç",
@@ -2569,8 +2606,8 @@
         "manual": "Elle"
       },
       "rateAutoHint": "Günde bir kez otomatik olarak alınır ve yalnızca görüntüleme amacıyla kullanılır; maliyetler USD olarak kaydedilmeye devam eder.",
-      "rateAutoUpdated": "Son güncelleme: {{time}}",
-      "rateAutoNever": "Henüz kur alınmadı",
+      "rateAutoUpdated": "Son güncelleme: {{time}}.",
+      "rateAutoNever": "Henüz kur alınmadı.",
       "rateAutoFailed": "Yeni kur alınamadı; önceki kur kullanılmaya devam ediliyor.",
       "rateAttribution": "Kurlar {{provider}} tarafından sağlanır.",
       "rateRefresh": "Şimdi güncelle",
@@ -2606,7 +2643,7 @@
       "label": "Metrikler",
       "more": "Daha fazla metrik",
       "realTotalHelpTitle": "Toplam tokenlar nasıl sayılır?",
-      "realTotalHelp": "Yeni giriş + çıkış + önbellek yazma + önbellek isabetleri. Yeni giriş önbelleği hariç tutar; bazı protokoller (OpenAI gibi) önbellek yazma işlemlerini raporlamaz, dolayısıyla bu kısım düşük olabilir.",
+      "realTotalHelp": "Yeni giriş + çıkış + önbellek yazma + önbellek isabetleri. Yeni giriş önbelleği hariç tutar; bazı protokoller (Gemini gibi) önbellek yazma işlemlerini raporlamaz, dolayısıyla bu kısım düşük olabilir.",
       "hitRateHelpTitle": "Önbellek isabet oranı nasıl hesaplanır?",
       "hitRateHelp": "Önbellek isabetleri ÷ (yeni girdi + önbellek yazmaları + önbellek isabetleri)."
     },
@@ -2678,10 +2715,13 @@
       "duration": "Süre",
       "durationEstimated": "Süre (tahmini)",
       "speedTooFew": "100 çıkış tokenunun altında, yani hız yok",
+      "speedBurst": "Arabelleğe alınmış ani aktarım olduğu için hız yok",
       "speedEstimateTooFew": "Çıkış tokenu 200'ün altında olduğundan tahmin yok",
       "noTimingSession": "Oturum günlüklerinde zamanlama verisi yok",
       "noFirstToken": "İlk token zamanlaması yok, dolayısıyla hız yok",
-      "providerId": "Sağlayıcı kimliği"
+      "providerId": "Sağlayıcı kimliği",
+      "copyRequestId": "Talep kimliğini kopyala",
+      "requestIdCopied": "Talep kimliği kopyalandı"
     },
     "sources": {
       "scanTitle": "Oturum günlüklerini otomatik olarak tara",
@@ -2733,7 +2773,9 @@
       "title": "Kullanım ayarları",
       "pricingSummary": "Milyon token başına model fiyatlarını belirleyin veya models.dev üzerinden eşitleyin.",
       "managePricing": "Fiyatlandırmayı yönet…"
-    }
+    },
+    "actualModel": "Gerçek model",
+    "actualModelBadge": "Gerçek {{model}}"
   },
   "usageScript": {
     "title": "Kullanım Sorgusunu Yapılandır",
@@ -2853,8 +2895,6 @@
   "presetSelector": {
     "title": "Konfigürasyon Türünü Seçin",
     "custom": "Özel",
-    "customDescription": "Sağlayıcıyı manuel olarak yapılandırın, tam yapılandırma gerektirir",
-    "officialDescription": "Resmi giriş, API Anahtarına gerek yok",
     "presetDescription": "Önceden ayarlanmış yapılandırmayı kullanın, yalnızca API Anahtarı gerekir"
   },
   "mcp": {
@@ -2867,13 +2907,8 @@
     "geminiTitle": "Gemini MCP Yönetimi",
     "unifiedPanel": {
       "title": "MCP Sunucu Yönetimi",
-      "addServer": "Sunucu Ekle",
-      "editServer": "Sunucuyu Düzenle",
-      "deleteServer": "Sunucuyu Sil",
       "deleteConfirm": "\"{{id}}\" sunucusunu silmek istediğinizden emin misiniz? Bu eylem geri alınamaz.",
-      "noServers": "Henüz sunucu yok",
       "enabledApps": "Etkin Uygulamalar",
-      "noImportFound": "İçe aktarılacak MCP sunucusu bulunamadı. Tüm sunucular zaten CC Switch tarafından yönetilmektedir.",
       "importSuccess": "{{count}} MCP sunucuları başarıyla içe aktarıldı",
       "searchPlaceholder": "MCP adını, açıklamasını, etiketini veya komutunu arayın...",
       "searchAriaLabel": "Yönetilen MCP sunucularını arayın",
@@ -2909,49 +2944,29 @@
     },
     "form": {
       "title": "MCP Başlığı (Benzersiz)",
-      "titlePlaceholder": "my-mcp-server",
       "name": "Görünen Ad",
       "namePlaceholder": "ör. mcp-server-time",
       "enabledApps": "Uygulamalarda etkinleştir",
-      "noAppsWarning": "En az bir uygulama seçilmelidir",
       "description": "Açıklama",
       "descriptionPlaceholder": "İsteğe bağlı açıklama",
       "tags": "Etiketler (virgülle ayrılmış)",
       "tagsPlaceholder": "stdio, time, utility",
       "homepage": "Ana sayfa",
-      "homepagePlaceholder": "https://example.com",
       "docs": "Dokümanlar",
-      "docsPlaceholder": "https://example.com/docs",
-      "additionalInfo": "Ek Bilgi",
-      "jsonConfig": "Tam JSON Yapılandırması",
-      "jsonConfigOrPrefix": "Tam JSON yapılandırması veya kullanımı",
-      "tomlConfigOrPrefix": "Tam TOML yapılandırması veya kullanımı",
-      "jsonPlaceholder": "{\n  \"type\": \"stdio\",\n  \"command\": \"uvx\",\n  \"args\": [\"mcp-server-fetch\"]\n}",
-      "tomlConfig": "Tam TOML Yapılandırması",
-      "tomlPlaceholder": "type = \"stdio\"\ncommand = \"uvx\"\nargs = [\"mcp-server-fetch\"]",
-      "useWizard": "Yapılandırma Sihirbazı",
-      "syncOtherSide": "{{target}}'ye aynalama",
-      "syncOtherSideHint": "Aynı ayarları {{target}}'ye uygulayın; aynı kimliğe sahip mevcut girişlerin üzerine yazılacaktır.",
-      "willOverwriteWarning": "{{target}} içindeki aynı adlı yapılandırmanın üzerine yazılacak"
+      "tomlConfig": "Tam TOML Yapılandırması"
     },
     "wizard": {
       "title": "MCP Yapılandırma Sihirbazı",
       "hint": "MCP sunucusunu hızla yapılandırın ve JSON yapılandırmasını otomatik olarak oluşturun",
       "type": "Tür",
-      "typeStdio": "stdio",
-      "typeHttp": "http",
-      "typeSse": "sse",
       "command": "Komut",
       "commandPlaceholder": "npx veya uvx",
       "args": "Argümanlar",
-      "argsPlaceholder": "arg1\narg2",
       "env": "Ortam Değişkenleri",
-      "envPlaceholder": "KEY1=value1\nKEY2=value2",
       "url": "URL'si",
       "urlPlaceholder": "https://api.example.com/mcp",
       "urlRequired": "Lütfen URL'yi girin",
       "headers": "Başlıklar (isteğe bağlı)",
-      "headersPlaceholder": "Authorization: Bearer your_token_here\nContent-Type: application/json",
       "preview": "Yapılandırma Önizlemesi",
       "apply": "Yapılandırmayı Uygula"
     },
@@ -2968,16 +2983,13 @@
       "saved": "Kaydedildi",
       "deleted": "Silindi",
       "enabled": "Etkin",
-      "disabled": "Devre dışı",
-      "templateAdded": "Şablon eklendi"
+      "disabled": "Devre dışı"
     },
     "error": {
       "idRequired": "Lütfen tanımlayıcıyı girin",
-      "idExists": "Tanımlayıcı zaten mevcut. Lütfen başka bir tane seçin.",
       "jsonInvalid": "Geçersiz JSON biçimi",
       "tomlInvalid": "Geçersiz TOML biçimi",
       "commandRequired": "Lütfen komutu girin",
-      "singleServerObjectRequired": "Lütfen tek bir MCP sunucu nesnesi yapıştırın (üst düzey mcpServers alanını dahil etmeyin)",
       "piSseUnsupported": "Pi, SSE MCP sunucularını desteklemez. Bunun yerine HTTP (streamable HTTP) kullanın",
       "piInvalidName": "Pi MCP sunucu adları yalnızca harf, rakam, _ ve - içerebilir: {{id}}",
       "piNameConflict": "Pi, yalnızca - ve _ ile farklılaşan sunucu adlarını aynı sunucu olarak kabul eder: {{id}}, mevcut {{other}} ile çakışıyor",
@@ -2998,7 +3010,6 @@
       "enabled": "Etkin",
       "installed": "Yüklendi",
       "docs": "Dokümanlar",
-      "requiresEnv": "env gerektirir",
       "fetch": {
         "name": "mcp-server-fetch",
         "description": "Evrensel HTTP istek aracı, GET/POST ve diğer HTTP yöntemlerini destekler; hızlı API istekleri ve web verilerini kazıma için uygundur"
@@ -3200,7 +3211,6 @@
     "openDirectory": "Dosya yöneticisinde aç",
     "dailyMemory": {
       "title": "Günlük Hafıza",
-      "sectionTitle": "Günlük Hafıza",
       "cardTitle": "Günlük Bellek Dosyaları",
       "createToday": "Bellek Ekle",
       "empty": "Henüz günlük hafıza dosyası yok",
@@ -3264,8 +3274,7 @@
       "add": "Değişken Ekle",
       "saveSuccess": "Ortam değişkenleri kaydedildi",
       "saveFailed": "Ortam değişkenleri kaydedilemedi",
-      "loadFailed": "Ortam değişkenleri yüklenemedi",
-      "duplicateKey": "Yinelenen değişken adı algılandı: {{key}}"
+      "loadFailed": "Ortam değişkenleri yüklenemedi"
     },
     "tools": {
       "title": "Araç İzinleri",
@@ -3472,33 +3481,34 @@
       "skillNotFound": "Beceri bulunamadı: {{directory}}",
       "missingRepoInfo": "Depo bilgileri eksik (sahip veya ad)",
       "downloadTimeout": "İndirme deposu {{owner}}/{{name}} zaman aşımı ({{timeout}}'ler)",
-      "downloadTimeoutHint": "Lütfen ağ bağlantısını kontrol edin veya daha sonra tekrar deneyin",
-      "skillPathNotFound": "Beceri yolu '{{path}}' {{owner}}/{{name}} deposunda bulunamadı",
+      "downloadStalled": "{{owner}}/{{name}} deposunun indirmesi durdu: {{timeout}} sn boyunca veri alınmadı",
       "skillDirNotFound": "Beceri dizini bulunamadı: {{path}}",
       "directoryConflict": "'{{directory}}' beceri dizini zaten {{existing_repo}} tarafından kullanılıyor, {{new_repo}}'den yüklenemiyor",
       "emptyArchive": "İndirilen arşiv boş",
+      "archiveInvalid": "İndirilen dosya bir ZIP arşivi değil: bu site bir GitHub / GitLab / Gitea deposu olmayabilir ve henüz desteklenmiyor",
       "invalidRepoRef": "Geçersiz depo referansı: {{owner}}/{{name}}",
       "archiveTooLarge": "Arşiv, {{limit_mb}} MB çıkarma sınırını aşıyor; iptal edildi",
       "archiveDownloadTooLarge": "Depo arşivi {{limit_mb}} MB sınırını aşıyor; indirme durduruldu.",
       "archiveTooManyEntries": "Arşivde çok fazla giriş var ({{count}}); sınır {{limit}}'dir",
       "downloadFailed": "İndirme başarısız oldu: HTTP {{status}}",
-      "allBranchesFailed": "Tüm dallar başarısız oldu, denendi: {{branches}}",
-      "httpError": "HTTP hatası {{status}}",
       "http403": "GitHub erişimi kısıtlı, muhtemelen hız sınırlı",
-      "http404": "Depo veya şube bulunamadı, lütfen URL'yi kontrol edin",
+      "http404": "Depo veya şube bulunamadı, lütfen URL'yi kontrol edin. Özel depolar için önce Beceri Depolarını Yönet bölümünde bir erişim belirteci ayarlayın",
       "http429": "Çok fazla istek var, lütfen bekleyip yeniden deneyin",
-      "parseMetadataFailed": "Beceri meta verileri ayrıştırılamadı",
+      "http401Token": "Erişim belirteci geçersiz veya süresi dolmuş. Beceri Depolarını Yönet bölümünde yeniden ayarlayın",
+      "http403Token": "Erişim belirtecinin bu depoyu okuma izni yok ya da çok fazla istek gönderildi",
+      "http404Token": "Depo veya şube bulunamadı ya da erişim belirtecinin bu depoyu okuma izni yok",
+      "httpAuthRequired": "Bu site oturum açmayı gerektiriyor. Beceri Depolarını Yönet bölümünde bunun için bir erişim belirteci ayarlayın",
+      "invalidTokenHost": "Geçersiz site: {{host}}. Yalnızca ana makine adını girin, örneğin gitlab.example.com",
+      "invalidRepoToken": "Geçersiz belirteç: yalnızca harf, rakam ve - _ . ~ + / = kullanılabilir, en fazla {{limit}} karakter",
+      "repoTokenStorageFailed": "{{host}} için erişim belirteci okunamadı veya yazılamadı. Sistemin kimlik bilgisi deposunun kullanılabilir olduğunu kontrol edin",
       "getHomeDirFailed": "Kullanıcı ana dizini alınamıyor",
       "noSkillsInZip": "ZIP dosyasında beceri bulunamadı (SKILL.md dosyası gerektirir)",
-      "networkError": "Ağ hatası",
-      "fsError": "Dosya sistemi hatası",
       "unknownError": "Bilinmeyen hata",
       "suggestion": {
         "checkNetwork": "Lütfen ağ bağlantısını kontrol edin",
         "checkProxy": "HTTP proxy'yi yapılandırmayı düşünün",
         "retryLater": "Lütfen daha sonra tekrar deneyin",
         "checkRepoUrl": "Lütfen depo URL'sini ve şube adını kontrol edin",
-        "checkDiskSpace": "Lütfen disk alanını kontrol edin",
         "checkPermission": "Lütfen dizin izinlerini kontrol edin",
         "uninstallFirst": "Lütfen önce aynı ada sahip mevcut beceriyi kaldırın",
         "checkZipContent": "Lütfen ZIP dosyasının geçerli beceri dizinleri içerdiğini doğrulayın (SKILL.md dosyalarıyla birlikte)"
@@ -3506,21 +3516,33 @@
     },
     "repo": {
       "title": "Beceri Depolarını Yönet",
-      "description": "GitHub beceri deposu kaynaklarını ekleme veya kaldırma",
+      "description": "GitHub / GitLab / Gitea beceri deposu kaynaklarını ekleme veya kaldırma",
       "url": "Depo URL'si",
-      "urlPlaceholder": "sahibi/adı veya https://github.com/owner/name",
+      "urlPlaceholder": "sahibi/adı, https://github.com/owner/name veya https://gitlab.com/group/project",
       "branch": "Şube",
       "branchPlaceholder": "ana",
       "path": "Beceri Yolu",
-      "pathPlaceholder": "beceriler (isteğe bağlı, kök için boş bırakın)",
       "add": "Depo Ekle",
       "list": "Eklenen Depolar",
       "empty": "Depo yok",
       "invalidUrl": "Geçersiz kod deposu URL biçimi",
+      "httpsOnly": "GitLab ve Gitea depoları yalnızca https adresiyle desteklenir",
+      "token": {
+        "title": "Erişim belirteçleri",
+        "description": "Özel depoları okumak için kullanılır. Belirteçler site başına sistemin kimlik bilgisi deposunda (macOS Anahtar Zinciri, Windows Kimlik Bilgileri Yöneticisi) saklanır ve asla eşitlenmez. Salt okuma izni yeterlidir.",
+        "descriptionFile": "Özel depoları okumak için kullanılır. Belirteçler site başına bu bilgisayarda yalnızca sizin okuyabileceğiniz bir dosyada saklanır ve asla eşitlenmez. Salt okuma izni yeterlidir.",
+        "host": "Site",
+        "hostPlaceholder": "github.com veya gitlab.example.com",
+        "value": "Belirteç",
+        "valuePlaceholder": "Erişim belirtecini yapıştırın",
+        "save": "Belirteci kaydet",
+        "empty": "Henüz erişim belirteci yok",
+        "removeAria": "{{host}} için erişim belirtecini kaldır",
+        "missingFields": "Site ve belirteç girin"
+      },
       "addSuccess": "{{owner}}/{{name}} deposu eklendi, {{count}} becerileri algılandı",
       "addFailed": "Eklenemedi",
       "removeSuccess": "Depo {{owner}}/{{name}} kaldırıldı",
-      "removeFailed": "Kaldırılamadı",
       "skillCount": "{{count}} becerileri algılandı"
     },
     "search": "Arama Becerileri",
@@ -3546,8 +3568,7 @@
       "all": "Tümü",
       "installed": "Yüklendi",
       "uninstalled": "Kurulu değil",
-      "repo": "Depoya göre filtrele",
-      "allRepos": "Tüm depolar"
+      "repo": "Depoya göre filtrele"
     },
     "noResults": "Eşleşen beceri bulunamadı",
     "noInstalled": "Hiçbir beceri yüklü değil",
@@ -3595,8 +3616,6 @@
     "installFromZip": {
       "button": "ZIP'ten yükle",
       "installing": "Yükleniyor...",
-      "successSingle": "Beceri {{name}} yüklü",
-      "successMultiple": "{{count}} becerileri başarıyla yüklendi",
       "noSkillsFound": "ZIP dosyasında beceri bulunamadı (SKILL.md dosyası gerektirir)",
       "skippedTitle": "Atlandı {{count}} Becerileri: klasör adı zaten kullanılıyor",
       "allSkipped": "Hiçbir şey yüklü değil: ZIP'teki tüm {{count}} Becerileri önceden alınmış klasör adlarını kullanır",
@@ -3695,7 +3714,10 @@
       "command": "Komut",
       "args": "Argümanlar",
       "env": "Zarf",
-      "url": "URL'si"
+      "url": "URL'si",
+      "type": "Tür",
+      "cwd": "Çalışma Dizini",
+      "headers": "Başlıklar"
     },
     "prompt": {
       "title": "Sistem İstemini İçe Aktar",
@@ -3711,7 +3733,6 @@
       "repo": "GitHub Deposu",
       "directory": "Hedef Dizin",
       "branch": "Şube",
-      "skillsPath": "Beceri Yolu",
       "hint": "Bu, Beceri deposunu listeye ekleyecektir.",
       "hintDetail": "Ekledikten sonra, Beceri yönetimi sayfasından belirli Becerileri yükleyebilirsiniz."
     },
@@ -3730,7 +3751,8 @@
     "risk": {
       "envHijack": "Bu yapılandırma, yükleme kodunun işlenme biçimini değiştiren ortam değişkenlerini ayarlar (örneğin, kitaplıkları enjekte etme veya CA sertifikalarını değiştirme). Yalnızca güvendiğiniz bir kaynaktan içe aktarın.",
       "privateEndpoint": "Bu adres localhost'a veya özel bir ağa işaret eder. Kendi yerel hizmetiniz olmadığı sürece ithalat yapmayın.",
-      "shellCommand": "Bu yapılandırma, bir kabuk aracılığıyla tam bir komut satırı çalıştırır; gerçekte yürütülen şey argümanlardadır. Her satırı inceleyin."
+      "shellCommand": "Bu yapılandırma, bir kabuk aracılığıyla tam bir komut satırı çalıştırır; gerçekte yürütülen şey argümanlardadır. Her satırı inceleyin.",
+      "mcpDangerousField": "Bu MCP yapılandırması, ana makine ortam değişkenlerini okuyabilen (ör. bearer_token_env_var, env_http_headers, env_vars), yardımcı komutlar çalıştırabilen (http_headers_helper) veya çalışma dizinini değiştirebilen (cwd) yüksek riskli alanlar içeriyor. Yalnızca tamamen güvendiğiniz bir kaynaktan içe aktarın."
     }
   },
   "iconPicker": {
@@ -3764,7 +3786,6 @@
       "dimensions": "Görsel çok büyük (genişlik ve yükseklik 4096 pikseli aşmamalıdır)"
     },
     "category": {
-      "aiProvider": "Yapay Zeka Sağlayıcıları",
       "cloud": "Bulut Platformları",
       "tool": "Geliştirici Araçları",
       "other": "Diğer"
@@ -3772,7 +3793,6 @@
   },
   "providerIcon": {
     "label": "Simge",
-    "colorLabel": "Simge Rengi",
     "selectIcon": "Simge Seç",
     "preview": "Önizleme",
     "clickToChange": "Simgeyi değiştirmek için tıklayın",
@@ -3805,40 +3825,11 @@
     },
     "tooltip": {
       "enabled": "{{app}} yedek sağlayıcıya geçiş etkin\nİsteklerin kuyruk önceliğini takip etmesi (P1→P2→...)",
-      "disabled": "{{app}} yedek sağlayıcıya geçişyi etkinleştir\nHemen P1 kuyruğuna geçer, ardından arıza durumunda geri çekilir",
-      "takeoverRequired": "Önce {{app}}'yi devralın, ardından yedek sağlayıcıya geçişyi etkinleştirin"
+      "disabled": "{{app}} yedek sağlayıcıya geçişyi etkinleştir\nHemen P1 kuyruğuna geçer, ardından arıza durumunda geri çekilir"
     }
   },
   "proxy": {
-    "aggregationRetry": {
-      "title": "Toplama modunda otomatik yeniden deneme",
-      "description": "Codex toplama isteklerinde HTTP hataları ve akış başlangıcındaki hız sınırı veya geçici sunucu hataları yeniden denenir. Şifreli durum düzeltmesi korunur. Metin veya araç çıktısı başladığında yanıt geldikçe iletilir; akışın ortasındaki veya sonundaki hatalar yeniden denenmez.",
-      "enabled": "Otomatik yeniden denemeyi etkinleştir",
-      "unlimited": "Sınırsız yeniden deneme",
-      "unlimitedHint": "Sınırsız deneme de azami toplam yeniden deneme süresinde durur.",
-      "maxRetries": "Azami yeniden deneme sayısı",
-      "maxRetriesHint": "İlk istekten sonraki ek denemeler; 0 yeniden denemeyi kapatır.",
-      "maxElapsedSeconds": "Azami toplam yeniden deneme süresi (saniye)",
-      "durationHint": "İlk yeniden denenebilir hatadan itibaren hata yanıtlarını okuma, denemeler arası bekleme ve yeniden deneme sürelerini içerir. Aralık: 1–86400 saniye.",
-      "savedHint": "Kaydedilen ayarlar yeni isteklere uygulanır ve CC Switch yeniden başlatıldığında korunur.",
-      "save": "Yeniden deneme ayarlarını kaydet",
-      "invalidConfig": "Deneme sayısı 0–4294967295 arasında bir tam sayı, toplam süre 1–86400 saniye olmalıdır.",
-      "parallelEnabled": "Paralel yeniden denemeyi etkinleştir",
-      "parallelRequests": "Yeniden deneme eşzamanlılığı",
-      "parallelHint": "İlk istek başarısız olduktan sonra aynı anda en fazla bu kadar yeniden deneme çalıştırılır (1–64). Geçerli çıktı başlatan ilk yanıt seçilir, diğerleri iptal edilir. Çıktı başladıktan sonra yeniden denenmez. İptal edilenler dahil tüm denemeler sayı ve süre sınırlarını paylaşır. Her paralel istek kota tüketebilir.",
-      "invalidParallelRequests": "Yeniden deneme eşzamanlılığı 1–64 arasında bir tam sayı olmalıdır.",
-      "descriptionClaude": "Claude Code toplama isteklerinde HTTP hataları ve akış başlangıcındaki hız sınırı veya geçici sunucu hataları yeniden denenir. Metin veya araç çıktısı başladığında yanıt geldikçe iletilir; sonraki hatalar yeniden denenmez.",
-      "retryIntervalSeconds": "Yeniden deneme aralığı (saniye)",
-      "retryIntervalHint": "Her başarısız denemeden sonra yeniden denemeden önce bekleyin. Aralık: 0–86400 saniye; 0 hemen yeniden dener. İlk istek beklemez. Paralel denemeler bağımsız beklerken diğer istekler devam eder. Bekleme, toplam yeniden deneme süresine dahildir.",
-      "invalidRetryInterval": "Yeniden deneme aralığı 0 ile 86400 arasında bir tam sayı olmalıdır."
-    },
     "panel": {
-      "serviceAddress": "Hizmet Adresi",
-      "addressCopied": "Adres kopyalandı",
-      "currentProvider": "Mevcut Sağlayıcı:",
-      "waitingFirstRequest": "Mevcut Sağlayıcı: İlk istek bekleniyor...",
-      "stoppedTitle": "Yönlendirme Hizmeti Durduruldu",
-      "stoppedDescription": "Hizmeti başlatmak için yukarıdaki düğmeyi kullanın",
       "openSettings": "Yönlendirme Hizmetini Yapılandırma",
       "stats": {
         "activeConnections": "Aktif Bağlantılar",
@@ -3850,9 +3841,6 @@
     "settings": {
       "title": "Yönlendirme Hizmeti Ayarları",
       "description": "Yerel yönlendirme sunucusu dinleme adresini, bağlantı noktasını ve çalışma zamanı parametrelerini yapılandırın. Değişiklikler kaydedildikten hemen sonra geçerli olur.",
-      "alert": {
-        "autoApply": "Değişiklikler, manuel olarak yeniden başlatmaya gerek kalmadan çalışan yönlendirme hizmetiyle otomatik olarak eşitle edilecektir."
-      },
       "basic": {
         "title": "Temel Ayarlar",
         "description": "Yönlendirme hizmeti dinleme adresini ve bağlantı noktasını yapılandırın."
@@ -3903,18 +3891,6 @@
           "description": "Akış dışı istekler için toplam zaman aşımı"
         }
       },
-      "validation": {
-        "addressInvalid": "Lütfen geçerli bir IP adresi girin",
-        "portMin": "Bağlantı noktası 1024'ten büyük olmalıdır",
-        "portMax": "Bağlantı noktası 65535'ten küçük olmalıdır",
-        "retryMin": "Yeniden deneme sayısı negatif olamaz",
-        "retryMax": "Yeniden deneme sayısı 10'u aşamaz",
-        "timeoutNonNegative": "Zaman aşımı negatif olamaz",
-        "timeoutMax": "Zaman aşımı 600 saniyeyi aşamaz",
-        "timeoutRange": "Lütfen 0 veya 10-600 arasında bir değer girin",
-        "streamingTimeoutMin": "Zaman aşımı en az 5 saniye olmalıdır",
-        "streamingTimeoutMax": "Zaman aşımı 300 saniyeyi aşamaz"
-      },
       "actions": {
         "save": "Yapılandırmayı Kaydet"
       },
@@ -3945,7 +3921,6 @@
       "enabled": "{{app}} artık Birleştirme modunda",
       "exitedToDirect": "{{apps}} direkt moda geri döndü",
       "ariaLabel": "{{appLabel}} Birleştirme modu",
-      "failoverUnavailable": "{{appLabel}}, yedek sağlayıcıya geçiş özelliği olmayan Birleştirme modundadır. Kuyruk ve ayarlar korunur ve yönlendirme modunda tekrar uygulanır",
       "codexStale": {
         "authTitle": "Codex önceki hesabı hâlâ önbelleğe alabilir; yeni oturum açma bilgilerini yüklemek için arka plan sunucusunu yeniden başlatın",
         "title": "Codex hala eski bir model listesi kullanıyor, dolayısıyla mevcut modeller gösterilmiyor",
@@ -3963,26 +3938,17 @@
       }
     },
     "failover": {
-      "proxyRequired": "Yedek sağlayıcıya geçişyi yapılandırmak için yönlendirme hizmeti başlatılmalıdır",
-      "autoSwitch": "Otomatik yedek sağlayıcıya geçiş",
-      "autoSwitchDescription": "Etkinleştirildiğinde, hemen P1 kuyruğuna geçer ve arıza durumunda otomatik olarak kuyruktaki bir sonraki sağlayıcıyı dener"
+      "proxyRequired": "Yedek sağlayıcıya geçişyi yapılandırmak için yönlendirme hizmeti başlatılmalıdır"
     },
     "failoverQueue": {
       "title": "Yedek Sağlayıcıya Geçiş Sırası",
       "description": "Her uygulamanın sağlayıcıları için yedek sağlayıcıya geçiş sırasını yönetin",
       "info": "Otomatik yedek sağlayıcıya geçiş etkinleştirildiğinde, istekler kuyruk öncelik sırasını takip eder (önce P1). Arıza durumunda sistem kuyruktaki bir sonraki sağlayıcıyı deneyecektir.",
-      "selectProvider": "Kuyruğa eklenecek sağlayıcıyı seçin",
-      "noAvailableProviders": "Eklenecek sağlayıcı yok",
       "empty": "Yedek sağlayıcıya geçiş kuyruğu boş. Otomatik yedek sağlayıcıya geçişyi etkinleştirmek için sağlayıcıları ekleyin.",
-      "orderHint": "Kuyruk sırası, Ana sayfadaki sağlayıcı listesi sırası ile eşleşir. Önceliği değiştirmek için Ana sayfadaki sağlayıcıları yeniden sıralayın.",
-      "dragHint": "Yedek sağlayıcıya geçiş sırasını ayarlamak için sağlayıcıları sürükleyin. Düşük sayılar daha yüksek önceliğe sahiptir.",
       "toggleEnabled": "Etkinleştir/Devre Dışı Bırak",
       "addSuccess": "Yedek sağlayıcıya geçiş kuyruğuna eklendi",
       "addFailed": "Eklenemedi",
       "removeSuccess": "Yedek sağlayıcıya geçiş kuyruğundan kaldırıldı",
-      "removeFailed": "Kaldırılamadı",
-      "reorderSuccess": "Sıra sırası güncellendi",
-      "reorderFailed": "Sipariş güncellenemedi",
       "toggleFailed": "Durum güncellenemedi"
     },
     "autoFailover": {
@@ -4002,15 +3968,6 @@
       "errorRateHint": "Hata oranı bu değeri aştığında devre kesiciyi açın",
       "minRequests": "Minimum İstekler",
       "minRequestsHint": "Hata oranını hesaplamadan önce minimum istekler",
-      "explanationTitle": "Nasıl Çalışır?",
-      "failureThresholdLabel": "Arıza Eşiği",
-      "failureThresholdExplain": "Bu kadar çok ardışık arızadan sonra devre kesici açılarak sağlayıcının geçici olarak kullanılamaz hale gelmesine neden olur",
-      "timeoutLabel": "Kurtarma Bekleme Süresi",
-      "timeoutExplain": "Devre açıldıktan sonra yarı açık durumu denemeden önce bu kadar bekleyin",
-      "successThresholdLabel": "Kurtarma Başarı Eşiği",
-      "successThresholdExplain": "Yarı açık durumda, bu kadar çok başarının ardından devre kesiciyi kapatın ve sağlayıcıyı tekrar kullanılabilir hale getirin",
-      "errorRateLabel": "Hata Oranı Eşiği",
-      "errorRateExplain": "Arıza eşiğine ulaşılmasa bile hata oranı bu değeri aştığında devre kesiciyi açın",
       "maxRetries": "Maksimum Yeniden Deneme Sayısı",
       "timeoutSettings": "Zaman Aşımı Ayarları",
       "streamingFirstByte": "Akış İlk Bayt Zaman Aşımı",
@@ -4033,24 +3990,65 @@
       "stopFailed": "Yönlendirme hizmeti durdurulamadı: {{detail}}"
     },
     "stoppedWithRestore": "Yönlendirme hizmeti durduruldu; tüm uygulamalar doğrudan bağlantılara geri döndü",
-    "stopWithRestoreFailed": "Durdurma başarısız oldu: {{detail}}"
+    "stopWithRestoreFailed": "Durdurma başarısız oldu: {{detail}}",
+    "aggregationRetry": {
+      "title": "Toplama modunda otomatik yeniden deneme",
+      "description": "Codex toplama isteklerinde HTTP hataları ve akış başlangıcındaki hız sınırı veya geçici sunucu hataları yeniden denenir. Şifreli durum düzeltmesi korunur. Metin veya araç çıktısı başladığında yanıt geldikçe iletilir; akışın ortasındaki veya sonundaki hatalar yeniden denenmez.",
+      "enabled": "Otomatik yeniden denemeyi etkinleştir",
+      "unlimited": "Sınırsız yeniden deneme",
+      "unlimitedHint": "Sınırsız deneme de azami toplam yeniden deneme süresinde durur.",
+      "maxRetries": "Azami yeniden deneme sayısı",
+      "maxRetriesHint": "İlk istekten sonraki ek denemeler; 0 yeniden denemeyi kapatır.",
+      "maxElapsedSeconds": "Azami toplam yeniden deneme süresi (saniye)",
+      "durationHint": "İlk yeniden denenebilir hatadan itibaren hata yanıtlarını okuma, denemeler arası bekleme ve yeniden deneme sürelerini içerir. Aralık: 1–86400 saniye.",
+      "savedHint": "Kaydedilen ayarlar yeni isteklere uygulanır ve CC Switch yeniden başlatıldığında korunur.",
+      "save": "Yeniden deneme ayarlarını kaydet",
+      "invalidConfig": "Deneme sayısı 0–4294967295 arasında bir tam sayı, toplam süre 1–86400 saniye olmalıdır.",
+      "parallelEnabled": "Paralel yeniden denemeyi etkinleştir",
+      "parallelRequests": "Yeniden deneme eşzamanlılığı",
+      "parallelHint": "İlk istek başarısız olduktan sonra aynı anda en fazla bu kadar yeniden deneme çalıştırılır (1–64). Geçerli çıktı başlatan ilk yanıt seçilir, diğerleri iptal edilir. Çıktı başladıktan sonra yeniden denenmez. İptal edilenler dahil tüm denemeler sayı ve süre sınırlarını paylaşır. Her paralel istek kota tüketebilir.",
+      "invalidParallelRequests": "Yeniden deneme eşzamanlılığı 1–64 arasında bir tam sayı olmalıdır.",
+      "descriptionClaude": "Claude Code toplama isteklerinde HTTP hataları ve akış başlangıcındaki hız sınırı veya geçici sunucu hataları yeniden denenir. Metin veya araç çıktısı başladığında yanıt geldikçe iletilir; sonraki hatalar yeniden denenmez.",
+      "retryIntervalSeconds": "Yeniden deneme aralığı (saniye)",
+      "retryIntervalHint": "Her başarısız denemeden sonra yeniden denemeden önce bekleyin. Aralık: 0–86400 saniye; 0 hemen yeniden dener. İlk istek beklemez. Paralel denemeler bağımsız beklerken diğer istekler devam eder. Bekleme, toplam yeniden deneme süresine dahildir.",
+      "invalidRetryInterval": "Yeniden deneme aralığı 0 ile 86400 arasında bir tam sayı olmalıdır."
+    }
   },
   "streamCheck": {
     "reachable": "{{providerName}}'ye ulaşılabilir ({{responseTimeMs}}ms)",
     "reachableSlow": "{{providerName}}'ye ulaşılabilir ancak yavaş ({{responseTimeMs}}ms)",
     "unreachable": "{{providerName}}'ye ulaşılamıyor: {{message}}",
     "unreachableHint": "Bağlantı kurulamadı (DNS / bağlantı / TLS / zaman aşımı). base_url'yi ve ağınızı kontrol edin.",
+    "hint": {
+      "blocked": "Sistem bağlantıyı reddetti. Bu genellikle bir güvenlik duvarının ya da güvenlik yazılımının CC Switch'i engellediği anlamına gelir. Güvenlik duvarında CC Switch'in ağ erişimine izin verin; yerel ağ adreslerine bağlanmak için de gereklidir.",
+      "refused": "Adrese ulaşılabiliyor ama bu bağlantı noktasında çalışan bir hizmet yok. Hizmetin başlatıldığından ve bağlantı noktasının doğru olduğundan emin olun.",
+      "timeout": "Bağlantı zaman aşımına uğradı. Ağınızı ve adresi kontrol edin; bir güvenlik duvarı ya da güvenlik yazılımı bağlantıyı yanıt vermeden engelliyor da olabilir.",
+      "dns": "Alan adı çözümlenemedi. Adresteki alan adında yazım hatası olup olmadığını, ağınızı ve DNS'i kontrol edin.",
+      "tls": "HTTPS bağlantısı başarısız oldu (sertifika ya da el sıkışma hatası). Adresin http mi https mi kullanması gerektiğini ve sunucu sertifikasının geçerli olup olmadığını kontrol edin."
+    },
     "error": "{{providerName}} kontrol hatası: {{error}}"
+  },
+  "backgroundTask": {
+    "updateCheckFailed": {
+      "title": "CC Switch güncellemeleri denetlenemedi",
+      "description": "CC Switch başlangıçta yeni sürüm olup olmadığını dl.ccswitch.io'ya (yedek olarak github.com'a) sorar; bu sefer başarısız oldu: {{detail}}. Diğer özellikler etkilenmez; ağınız ya da güvenlik duvarınız bunu engelliyorsa yok sayabilirsiniz."
+    },
+    "modelsDevSyncFailed": {
+      "title": "Model fiyatları eşitlenemedi",
+      "description": "CC Switch kullanım maliyetlerini hesaplamak için model fiyatlarını düzenli olarak models.dev'den alır; bu sefer başarısız oldu: {{detail}}. Diğer özellikler etkilenmez."
+    },
+    "networkError": "sunucuya ulaşılamadı",
+    "mute": "Bir daha gösterme",
+    "disableModelsDevSync": "Otomatik eşitlemeyi kapat",
+    "modelsDevSyncDisabled": "Model fiyatlarının otomatik eşitlenmesi kapatıldı. Kullanım İstatistikleri → Model Fiyatlandırması bölümünden yeniden açabilirsiniz.",
+    "disableFailed": "Kapatılamadı: {{error}}"
   },
   "proxyConfig": {
     "proxyEnabled": "Yönlendirme Ana Anahtarı",
-    "appTakeover": "Yönlendirme Etkin",
-    "perAppConfig": "Uygulama Başına Yapılandırma",
     "circuitBreaker": "Devre Kesici",
     "circuitBreakerSettings": "Devre Kesici Ayarları",
     "failureThreshold": "Arıza Eşiği",
     "successThreshold": "Başarı Eşiği",
-    "recoveryTimeout": "Kurtarma Zaman Aşımı",
     "errorRateThreshold": "Hata Oranı Eşiği",
     "minRequests": "Min. İstekler",
     "timeoutConfig": "Zaman Aşımı Yapılandırması",
@@ -4272,9 +4270,7 @@
       "title": "Varsayılan Model",
       "description": "OpenClaw için varsayılan birincil modeli ve yedek modelleri yapılandırma",
       "primary": "Birincil Model",
-      "primaryPlaceholder": "ör. deepseek/deepseek-chat",
       "fallbacks": "Geri Dönüş Modelleri",
-      "fallbacksPlaceholder": "ör. openrouter/anthropic/claude-sonnet-4.5",
       "addFallback": "Geri Dönüş Modeli Ekle",
       "saved": "Varsayılan model yapılandırması kaydedildi",
       "saveFailed": "Varsayılan model kaydedilemedi"
@@ -4285,9 +4281,6 @@
       "modelId": "Model Kimliği",
       "modelIdPlaceholder": "ör. deepseek/deepseek-chat",
       "alias": "Takma ad",
-      "aliasPlaceholder": "örneğin DeepSeek",
-      "addEntry": "Model Ekle",
-      "removeEntry": "Kaldır",
       "saved": "Model kataloğu kaydedildi",
       "saveFailed": "Model kataloğu kaydedilemedi",
       "empty": "Model kataloğu girişi yok",
@@ -4362,6 +4355,7 @@
     "usage": "Kullanım",
     "auth": "Hesaplar",
     "authNeedsReauth": "Bir hesapta tekrar oturum açılması gerekiyor",
+    "skills": "Beceriler",
     "prompts": "İstemler",
     "sessions": "Oturumlar",
     "apps": "Uygulamalar",
@@ -4374,7 +4368,8 @@
       "stack": "Birleştirme"
     },
     "needsAttention": "Dikkat edilmesi gerekiyor",
-    "back": "Geri"
+    "back": "Geri",
+    "plugins": "Eklentiler"
   },
   "appsPage": {
     "showInSidebar": "Kenar çubuğunda {{name}}'yi göster",
@@ -4419,7 +4414,8 @@
       "omp": "Resmi komut dosyasıyla yüklenir",
       "copilot": "npm ile kurulur"
     },
-    "workbuddyHelp": "WorkBuddy bir masaüstü uygulamasıdır; buradan kurulamaz veya yükseltilemez, kendini günceller. CC Switch ona yapılandırma dosyası (~/.workbuddy/models.json) üzerinden bağlanır."
+    "workbuddyHelp": "WorkBuddy bir masaüstü uygulamasıdır; buradan kurulamaz veya yükseltilemez, kendini günceller. CC Switch ona yapılandırma dosyası (~/.workbuddy/models.json) üzerinden bağlanır.",
+    "zcodeHelp": "ZCode bir masaüstü uygulamasıdır; buradan kurulamaz veya güncellenemez, kendini günceller. CC Switch ona yapılandırma dosyası (~/.zcode/v2/provider_config.json) üzerinden bağlanır."
   },
   "appPage": {
     "moreActions": "{{name}} için diğer işlemler",
@@ -4501,7 +4497,6 @@
       "routeSwitched": "Yönlendirme {{provider}} sağlayıcısına geçirildi. Yeni istekler bu sağlayıcıyı kullanacak.",
       "stackDefaultChanged": "Birleştirme varsayılanı {{provider}} olarak ayarlandı. Seçili birleştirilmiş modeller kendi sağlayıcılarını kullanmaya devam eder.",
       "clientConfigChanged": " İstemci yapılandırması da değişti. Güncel yapılandırmayı yüklemek için {{app}} uygulamasını yeniden başlatın.",
-      "defaultRemembered": "Birleştirme'ya geçtiğinizde {{provider}} varsayılan sağlayıcı olacaktır.",
       "restartHint": "Uygulamak için {{app}}'yi yeniden başlatın.",
       "failed": "Geçiş yapılamadı: {{detail}}"
     },
@@ -4668,6 +4663,7 @@
     },
     "updatedAt": "{{time}} tarihinde güncellendi",
     "clickToRefresh": "Tekrar kontrol etmek için tıklayın",
+    "manualIdle": "Kotayı sorgulamak için yenile düğmesine tıklayın",
     "resetCredits": {
       "label": "Sıfırlanma",
       "left": "Kalan sıfırlama: {{count}}",
@@ -4795,7 +4791,8 @@
       "failedTitle": "Bazı uygulamalar okunamadı",
       "filesTitle": "Hangi dosyalar okundu",
       "claudeNote": " (üst düzey mcpServers)",
-      "dshNote": " (başlatılmış her profile yazılır: web, desktop, headless, acp)",
+      "codebuddyNote": " (.mcp.json, mcp.json, ~/.codebuddy.json içinden ilk mevcut olan)",
+      "dshNote": " (başlatılmış her profile yazılır: web, desktop, headless, acp. Ana düzeydeki ~/.dsh/cordis.patch.yml okunmaz ve yazılmaz; içindeki MCP sunucularını o dosyada yönetin)",
       "ok": "Anladım"
     },
     "templateLabels": {
@@ -4946,9 +4943,9 @@
       "disableAria": "{{count}}'de seçilen Becerileri kapatın",
       "uninstall": "Kaldır"
     },
-    "piColumnTitle": "Pi, klasörü ~/.pi/agent/skills konumunda mevcut olduğunda bir Beceriyi etkin olarak sayar",
+    "piColumnTitle": "Pi ayrıca ~/.agents/skills konumunu da okur; bu nedenle işaretlenmemiş olsa bile bu yoldaki beceriler doğrudan kullanılabilir",
     "piHelpTitle": "Pi nasıl etkin olarak sayılır?",
-    "piHelp": "Klasörün ~/.pi/agent/skills konumunda olup olmadığı.",
+    "piHelp": "Pi ayrıca ~/.agents/skills konumunu da okur; bu nedenle işaretlenmemiş olsa bile bu yoldaki beceriler doğrudan kullanılabilir.",
     "pop": {
       "onlyApp": "Yalnızca {{app}}'de etkin olanları göster",
       "showAll": "Tüm Becerileri Göster"
@@ -5037,7 +5034,7 @@
       "disabledShort": "Kapalı",
       "disabled": "Kapatıldı, Keşfet tarafından kullanılmıyor",
       "manage": "Depoları ekleyin veya yönetin",
-      "openAria": "GitHub’da {{repo}}'yi açın",
+      "openAria": "{{repo}} deposunu tarayıcıda açın",
       "removeAria": "{{repo}} deposunu kaldır",
       "readFailed": "Okuma başarısız oldu"
     },
@@ -5069,6 +5066,91 @@
     "updateAllCount": "Tümünü güncelle ({{count}})",
     "updatingProgress": "{{done}}/{{total}} güncelleniyor…"
   },
+  "pluginsPage": {
+    "title": "Eklentiler",
+    "helpTitle": "Eklentiler",
+    "help": "Claude Code, Codex, Grok Build, MiniMax Code, OpenClaw, Pi ve Antigravity CLI eklentilerini yükleyin, etkinleştirin ve kaldırın. CC Switch her uygulamanın kendi CLI'ını çalıştırır; sonuç terminalde eklenti komutunu kullanmakla aynıdır. Pi'de eklentiler Pi paketleridir ve katalog npm'den gelir.",
+    "appAria": "Uygulama",
+    "viewAria": "Eklenti görünümleri",
+    "viewInstalled": "Yüklü",
+    "viewInstalledCount": "Yüklü · {{count}}",
+    "viewDiscover": "Keşfet",
+    "viewDiscoverCount": "Keşfet · {{count}}",
+    "viewMarketplaces": "Pazar yerleri",
+    "searchPlaceholder": "Eklenti ara",
+    "searchAria": "Eklenti ara",
+    "count": "{{count}} eklenti",
+    "countFiltered": "{{shown}} / {{count}}",
+    "noMatches": "“{{query}}” ile eşleşen eklenti yok",
+    "loading": "{{app}} eklentileri okunuyor…",
+    "loadFailed": "{{app}} eklentileri okunamadı",
+    "catalogLoadFailed": "Pazar yeri kataloğu okunamadı",
+    "loadingCatalog": "{{app}} pazar yeri kataloğu okunuyor…",
+    "refreshing": "Yenileniyor…",
+    "marketsLoadFailed": "Pazar yerleri okunamadı",
+    "cliMissingTitle": "{{app}} yüklü değil",
+    "cliMissingBody": "Eklentiler {{app}} CLI'ı ile yönetilir. Uygulamalar sayfasından yükleyip buraya dönün.",
+    "emptyInstalledTitle": "Yüklü eklenti yok",
+    "emptyInstalledBody": "{{app}} için beceri, komut, ajan ve MCP sunucusu eklemek üzere pazar yerlerine göz atın.",
+    "browse": "Eklentilere göz at",
+    "emptyDiscoverTitle": "Yüklenecek yeni eklenti yok",
+    "emptyDiscoverBody": "Pazar yerlerinizdeki tüm eklentiler yüklü. Daha fazlası için bir pazar yeri ekleyin.",
+    "emptyCatalogBody": "Katalogdaki tüm eklentiler yüklü.",
+    "emptyMarketsTitle": "Pazar yeri eklenmedi",
+    "emptyMarketsBody": "{{app}} yerleşik kataloğunu göstermeye devam eder. Daha fazla eklenti için bir GitHub deposu veya Git URL'si ekleyin.",
+    "builtIn": "Yerleşik",
+    "builtInPlugin": "Uygulamayla birlikte gelir. Açıp kapatabilirsiniz ama kaldıramazsınız.",
+    "scope": "{{scope}} kapsamı",
+    "scopeReadOnly": "{{scope}} kapsamında yüklü. O projede CLI ile yönetin.",
+    "enableAria": "{{name}} eklentisini etkinleştir",
+    "moreActions": "{{name}} için diğer işlemler",
+    "working": "İşleniyor…",
+    "install": "Yükle",
+    "installing": "Yükleniyor…",
+    "notInstallable": "Kullanılamıyor",
+    "update": "Güncelle",
+    "uninstall": "Kaldır",
+    "restartNote": "Değişiklikler yeni {{app}} oturumlarında geçerli olur.",
+    "restartNoteGateway": "Değişiklikler {{app}} Gateway yeniden başlatıldıktan sonra geçerli olur.",
+    "refreshMarketplaces": "Pazar yerlerini yenile",
+    "refreshCatalog": "Kataloğu yenile",
+    "addMarketplace": "Pazar yeri ekle",
+    "addMarketplaceTitle": "{{app}} pazar yeri ekle",
+    "addMarketplaceBody": "GitHub owner/repo, bir Git URL'si veya yerel bir klasör (eğik çizgi kullanın, boşluk olmasın).",
+    "addMarketplaceWaiting": "Pazar yeri deposu indiriliyor. Büyük depolar birkaç dakika sürebilir (en fazla 5). Bu pencereyi kapatabilirsiniz; bittiğinde bildirim alırsınız.",
+    "sourceLabel": "Kaynak",
+    "removeMarketplace": "Kaldır",
+    "confirmUninstallTitle": "{{name}} kaldırılsın mı?",
+    "confirmUninstallBody": "Eklentiyi ve önbellek dosyalarını {{app}} uygulamasından kaldırır. Keşfet'ten yeniden yükleyebilirsiniz.",
+    "confirmUninstallClaudeBody": "Eklentiyi {{app}} uygulamasından kaldırır ve veri dizinini korur. Bu son kurulumsa kayıtlı seçenekler ve kimlik bilgileri silinir; yeniden yüklemek bunları geri getirmez.",
+    "confirmInstallTitle": "{{name}} yüklensin mi?",
+    "confirmInstallBody": "Eklentiler sizin izinlerinizle çalışır: {{app}} eklentinin becerilerini, kancalarını ve MCP sunucularını yükler ve bildirdiği yetenekleri verir. Yalnızca güvendiğiniz kaynaklardan eklenti yükleyin.",
+    "confirmRemoveMarketTitle": "{{name}} pazar yeri kaldırılsın mı?",
+    "confirmRemoveMarketBody": "{{app}} bu pazar yerindeki eklentileri artık listelemez ve buradan yüklediğiniz eklentileri de kaldırabilir. Daha sonra yeniden ekleyebilirsiniz.",
+    "toast": {
+      "installed": "{{name}} yüklendi",
+      "installedNeedsConfig": "Devre dışı olarak yüklendi. MCP sunucularını yapılandırıp etkinleştirmek için {{app}} içinde /plugin komutunu çalıştırın.",
+      "installFailed": "{{name}} yüklenemedi",
+      "installNeedsTerminal": "Bu eklenti kurulum sırasında pazar yerinin bildirdiği bir komutu bilgisayarınızda çalıştırır ve CC Switch bunu sizin yerinize onaylamaz. Bir terminalde {{command}} komutunu çalıştırıp orada onaylayın, ardından geri dönüp yenileyin.",
+      "authRequired": "{{app}} önce oturum açmanızı istiyor. Bir terminalde {{command}} komutunu çalıştırıp oturum açın, ardından geri dönüp tekrar deneyin.",
+      "pluginInUse": "Bu eklenti şu anda başka bir {{app}} / {{cli}} işlemi tarafından kullanılıyor (örneğin çalışan bir oturum, Hub veya arka plan hizmeti). İlgili işlemi kapatıp yeniden deneyin.",
+      "uninstalled": "{{name}} kaldırıldı",
+      "uninstallFailed": "{{name}} kaldırılamadı",
+      "enabled": "{{name}} etkinleştirildi",
+      "disabled": "{{name}} devre dışı bırakıldı",
+      "toggleFailed": "{{name}} değiştirilemedi",
+      "updated": "{{name}} güncellendi",
+      "upToDate": "{{name}} zaten güncel",
+      "updateFailed": "{{name}} güncellenemedi",
+      "updateNeedsReinstall": "Bu eklenti Antigravity'nin eski sürümlerinin kullandığı bir klasörde olduğu için CC Switch onu güncelleyemez. En son sürümü almak için kaldırın, ardından Keşfet'ten yeniden yükleyin.",
+      "refreshed": "Pazar yerleri yenilendi",
+      "refreshFailed": "Pazar yerleri yenilenemedi",
+      "marketAdded": "{{source}} pazar yeri eklendi",
+      "marketAddFailed": "Pazar yeri eklenemedi",
+      "marketRemoved": "{{name}} pazar yeri kaldırıldı",
+      "marketRemoveFailed": "{{name}} kaldırılamadı"
+    }
+  },
   "newLayoutNotice": {
     "title": "CC Switch yeni bir görünüme sahip",
     "body": "Bu sürüm, arayüzü yeniden tasarladığı için birkaç şey değişti:\n• Modlar artık her uygulama sayfasının üst kısmında yer alıyor\n• Kullanım ve Hesaplar kenar çubuğundadır\nDeğişen her şey için sürüm notlarına bakın.",
@@ -5093,19 +5175,22 @@
     "helpTitle": "Hesaplar Nedir?",
     "group": {
       "helpTitle": "{{service}} hesapları nasıl kullanılır?",
-      "copilotHelp": "Claude Code ve Claude Desktop'deki GitHub Copilot ön ayarları tarafından kullanılır. Seçilmiş bir hesaba sahip olmayan sağlayıcılar Varsayılan hesabı kullanır.",
+      "copilotHelp": "Claude Code, Claude Desktop ve Codex'deki GitHub Copilot ön ayarları ve Copilot CLI'nin resmi oturum açma bağlaması tarafından kullanılır. Seçilmiş bir hesaba sahip olmayan sağlayıcılar Varsayılan hesabı kullanır.",
       "chatgptHelp": "Claude Code ve Claude Desktop'deki ChatGPT ön ayarları ve Codex'nin resmi oturum açma bağlaması tarafından kullanılır. Seçilmiş bir hesaba sahip olmayan sağlayıcılar Varsayılan hesabı kullanır.",
-      "xaiHelp": "Claude Code, Claude Desktop ve Codex'deki xAI ön ayarları tarafından kullanılır. Seçilmiş bir hesaba sahip olmayan sağlayıcılar Varsayılan hesabı kullanır.",
-      "agyHelp": "Antigravity CLI (agy) için resmî oturum açma yöntemi. agy aynı anda yalnızca tek bir hesapta oturum açabilir. Hesabı Değiştir seçeneği agy'nin oturumunu seçilen hesapla değiştirir ve bundan sonra başlatılan agy oturumları bu hesabı kullanır. agy'nin hâlihazırda oturum açtığı hesap buraya otomatik olarak eklenir; böylece başka hesaba geçerken önceki hesabı kaybetmezsiniz.",
+      "xaiHelp": "Claude Code, Claude Desktop ve Codex'deki xAI ön ayarları ve Grok Build'in resmi oturum açma bağlaması tarafından kullanılır. Seçilmiş bir hesaba sahip olmayan sağlayıcılar Varsayılan hesabı kullanır.",
+      "agyHelp": "Antigravity CLI (agy) için resmî oturum açma yöntemi. agy aynı anda yalnızca tek bir hesapta oturum açabilir. Hesabı Değiştir seçeneği agy'nin oturumunu seçilen hesapla değiştirir ve bundan sonra başlatılan agy oturumları bu hesabı kullanır. agy'nin hâlihazırda oturum açtığı hesap buraya otomatik olarak eklenir; böylece başka hesaba geçerken önceki hesabı kaybetmezsiniz. Hesap ekle, agy çalıştıran bir terminal açar; agy içinde oturum açtığınızda hesap buraya otomatik olarak eklenir. Kota agy'nin kendi /usage komutuyla sorgulanır; bu yüzden yalnızca agy'nin şu anda oturum açtığı hesap kontrol edilebilir, diğer hesaplar geçişten önce en son görülen kotayı gösterir.",
+      "codebuddyHelp": "CodeBuddy'un resmi oturumu (Çin ve uluslararası siteler). Hesap değiştirmek için hesabın … menüsünden \"CodeBuddy için bu hesaba geç\" seçeneğini kullanın ya da sağlayıcı listesinde bu hesaba bağlı \"CodeBuddy Resmi Oturum\" kartını ekleyin. \"Hesap ekle\" codebuddy'yi bir terminalde açar ve bitince hesabı buraya ekler; CodeBuddy zaten oturum açmışsa oturum geçici olarak kapatılır, vazgeçerseniz geri yüklenebilir. Belirteçleri CodeBuddy kendisi yeniler.",
       "claudeHelpTerminal": "Official Claude Code subscription accounts (Pro / Max / Team). The Claude config folder is overridden in Settings, so switching cards doesn't change Claude Code's sign-in. Pick an account on an official card and use Open Terminal on the card.",
       "claudeHelpWsl": "Official Claude Code subscription accounts (Pro / Max / Team). Not supported yet while the Claude config folder is in WSL.",
       "claudeHelp": "Official Claude Code subscription accounts (Pro / Max / Team). Pick an account on a Claude official card: after switching to the card, Claude Code's sign-in changes to it right away. To use several accounts at once, use Open Terminal on the card. Sign-in tokens stay on this computer and are never uploaded, refreshed or signed out. The first switch saves the account Claude Code is signed in to now; switching ends Remote Control and rebuilds the prompt cache.",
-      "workbuddyHelp": "WorkBuddy masaüstü uygulamasının resmi oturumu. CC Switch sizin yerinize WorkBuddy'de oturum açamaz; yalnızca WorkBuddy'nin oturum açtığı hesabı (oturum dosyalarının anlık görüntüsü) kaydedebilir. Hesap değiştirmek için sağlayıcı listesinde bu hesaba bağlı WorkBuddy Resmi Oturum kartını ekleyin (aynı anda yalnızca bir resmi kart eklenmiş olur). Anlık görüntüler yalnızca bu bilgisayarda çalışır ve senkronize edilmez."
+      "workbuddyHelp": "WorkBuddy masaüstü uygulamasının resmi oturumu. CC Switch sizin yerinize WorkBuddy'de oturum açamaz; yalnızca WorkBuddy'nin oturum açtığı hesabı (oturum dosyalarının anlık görüntüsü) kaydedebilir. Hesap değiştirmek için hesabın … menüsünden “WorkBuddy için bu hesaba geç” seçeneğini kullanın ya da sağlayıcı listesinde bu hesaba bağlı WorkBuddy Resmi Oturum kartını ekleyin (aynı anda yalnızca bir resmi kart eklenmiş olur). Anlık görüntüler yalnızca bu bilgisayarda çalışır ve senkronize edilmez."
     },
     "addAccount": "Hesap ekle",
     "accountMenu": "{{login}} için daha fazla eylem",
     "removeAccount": "Hesabı sil",
     "setDefault": "Varsayılan olarak ayarla",
+    "inUseBy": "{{app}} tarafından kullanılıyor",
+    "switchAppTo": "{{app}} için bu hesaba geç",
     "reauth": "Tekrar oturum açın",
     "busyHint": "Öncelikle devam eden oturum açma işlemini tamamlayın veya iptal edin",
     "default": "Varsayılan",
@@ -5141,7 +5226,6 @@
       "reauthed": "{{login}} olarak tekrar oturum açıldı."
     },
     "quota": {
-      "updating": "Güncelleniyor…",
       "loading": "Kota kontrol ediliyor…",
       "refresh": "Kotayı yenile",
       "refreshAria": "{{login}} için kotayı yenileyin",
@@ -5151,12 +5235,40 @@
       "reauthNote": "Oturum süresi doldu, bu hesaba geçilemiyor",
       "addedOn": "{{date}} tarihinde eklendi",
       "statusLoadFailed": "Antigravity hesapları okunamadı. Yeniden deneyin.",
-      "empty": "Henüz Antigravity hesabı yok. agy'nin oturum açtığı hesap burada otomatik olarak görünür.",
-      "current": "agy tarafından kullanılıyor",
-      "switchTo": "agy'yi bu hesaba geçir",
+      "empty": "Henüz Antigravity hesabı yok. agy'nin oturum açtığı hesap burada otomatik olarak görünür; agy içinde oturum açmak için Hesap ekle'ye de tıklayabilirsiniz.",
       "removeNote": "agy'nin oturumu açık kalır: agy bu hesabı kullanıyorsa kaldırdıktan sonra da çalışmaya devam eder.",
       "switched": "Hesap değiştirildi. Yeni agy oturumları bu hesabı kullanacak.",
-      "switchedWhileRunning": "Hesap değiştirildi. agy çalışıyor: açık agy oturumları önceki hesabı kullanmaya devam eder ve hesabı yeniden kaydedebilir. agy'yi kapatıp yeniden açın."
+      "switchedWhileRunning": "Hesap değiştirildi. agy çalışıyor: açık agy oturumları önceki hesabı kullanmaya devam eder ve hesabı yeniden kaydedebilir. agy'yi kapatıp yeniden açın.",
+      "pendingNote": "agy bir terminalde açıldı. Oturum açık değilse yönergeleri izleyin; açıksa önce /logout, ardından eklenecek hesapla /login yazın. Tamamlandığında buraya otomatik olarak eklenir.",
+      "reopenTerminal": "Terminali yeniden aç",
+      "quotaNotCurrent": "Kotasını görmek için bu hesaba geçin"
+    },
+    "codebuddy": {
+      "mainland": "Çin",
+      "global": "Uluslararası",
+      "expiredNote": "Oturumun süresi doldu, yeniden oturum açın",
+      "addedOn": "{{date}} tarihinde eklendi",
+      "imported": "{{login}} eklendi.",
+      "uncollected": "CodeBuddy şu anda {{login}} ile oturum açmış, ancak bu hesap henüz listede yok.",
+      "importCurrent": "Geçerli hesabı ekle",
+      "unrecognized": "CodeBuddy'nin oturum dosyasının biçimi tanınmadı",
+      "unrecognizedNote": "WorkBuddy tarafından şifrelenmiş olabilir. CC Switch dosyaya dokunmaz ve hesap değiştiremez.",
+      "statusLoadFailed": "CodeBuddy hesapları okunamadı. Tekrar deneyin.",
+      "empty": "Henüz CodeBuddy hesabı yok. Oturum açmak için Hesap ekle'ye tıklayın veya CodeBuddy'nin şu anki hesabını ekleyin.",
+      "login": "Yeni hesapla oturum aç",
+      "current": "CodeBuddy kullanıyor",
+      "pendingNote": "codebuddy bir terminalde açıldı. Oturum açmak için yönergeleri izleyin (oturum açma ekranı çıkmazsa /login yazın); bitince hesap buraya eklenir.",
+      "reopenTerminal": "Terminali yeniden aç",
+      "removeNote": "Yalnızca CC Switch'teki kopyayı siler. CodeBuddy oturumu açık kalır.",
+      "localOnly": "Hesap kopyaları yalnızca bu bilgisayarda saklanır ve eşitlenmez. Başka bir bilgisayarda hesapları yeniden ekleyin.",
+      "quota": {
+        "credits": "Kredi",
+        "enterprise": "Kurumsal",
+        "unlimited": "Sınırsız",
+        "detail": "{{total}} kredinin {{remaining}} kadarı kaldı, {{used}} kullanıldı",
+        "usedDetail": "Bu dönemde {{used}} kredi kullanıldı",
+        "refreshPending": "Belirteç CodeBuddy tarafından yenilenmeyi bekliyor. Bu hesaba geçip bir kez kullanın, sonra tekrar kontrol edin."
+      }
     },
     "claude": {
       "pasteSubmitted": "Submitted. Finishing sign-in…",
@@ -5184,7 +5296,6 @@
       "statusLoadFailed": "WorkBuddy hesapları yüklenemedi. Tekrar deneyin.",
       "empty": "Henüz WorkBuddy hesabı yok. WorkBuddy'de oturum açın, ardından açık olan hesabı ekleyin.",
       "importNow": "Ekle",
-      "current": "WorkBuddy kullanıyor",
       "removeNote": "Yalnızca CC Switch'teki anlık görüntüyü siler; WorkBuddy oturumu açık kalır.",
       "localOnly": "Anlık görüntüler yalnızca bu bilgisayarda çalışır (oturum bu cihaza bağlıdır) ve eşitlenmez. Başka bir bilgisayarda hesapları yeniden ekleyin.",
       "runningTitle": "WorkBuddy çalışıyor",
@@ -5211,11 +5322,14 @@
     "openBrowser": {
       "title": "Oturum açarken tarayıcıyı aç",
       "description": "Yalnızca oturum açma bağlantısını kopyalayıp istediğiniz tarayıcıda açmak için kapatın; hesapları ayrı tarayıcı profillerinde tutuyorsanız kullanışlıdır."
+    },
+    "autoQuota": {
+      "title": "Kotayı otomatik sorgula",
+      "description": "Kapalıyken resmi hesap kotaları yalnızca yenile düğmesine tıkladığınızda sorgulanır: Yetkilendirme Merkezi’ni açmak, kartların zamanlanmış yenilemeleri ve tepsi simgesinin üzerine gelmek kotaları sorgulamaz. DeepSeek hesap bakiyeleri oturum durumuyla birlikte gösterildiğinden bu anahtardan etkilenmez."
     }
   },
   "kimi": {
     "oauth": {
-      "useAccount": "Bu hesabı kullan",
       "title": "Kimi Code resmî oturumu",
       "description": "Her Kimi kodlama planı hesabı için ayrı kimlik bilgileri ve sağlayıcılar ekleyin. Oturum açma işlemlerini buradan yönetin; resmî modelleri kullanmak için bir hesap seçin.",
       "region": "Oturum açma bölgesi",
@@ -5238,7 +5352,6 @@
       "manageAccounts": "Kimi hesaplarını yönet",
       "managedHint": "Önce bu resmî hesabı kaldırın veya Yetkilendirme Merkezi'nde oturumuyla birlikte silin.",
       "connectionManaged": "Bağlantı ve oturum açma, Yetkilendirme Merkezi'nden yönetilir; burada yalnızca modelleri düzenleyebilirsiniz. Modelleri getir seçeneği, bu hesap için şu anda kullanılabilen resmî modelleri listeler.",
-      "current": "Kimi tarafından kullanılıyor",
       "primaryShort": "Kimi Code'un kendi oturumu",
       "empty": "Henüz Kimi hesabı yok. Kimi Code'da oturum açılmış hesap burada otomatik olarak görünür.",
       "help": "Birden fazla Kimi kodlama planı hesabı ekleyin; her hesap için Kimi Code'da ayrı bir sağlayıcı ve model kümesi oluşturulur. “Bu hesabı kullan” seçeneği Kimi Code'un varsayılan modelini o hesaba geçirir ve bundan sonra açılan oturumlar bu hesabı kullanır. Kimi Code'un kendi oturum açtığı hesap burada otomatik olarak görünür ve web aramasıyla veri getirme işlemlerinde her zaman kullanılır. Bu hesabı buradan kaldırmak yalnızca listeden gizler; Kimi Code oturumunu kapatmaz."
@@ -5309,6 +5422,49 @@
       "legacyModelsJson": "Oh My Pi'de eski biçimde bir models.json dosyası var. omp, sonraki açılışında bunu models.yml biçimine geçirir. omp'yi bir kez çalıştırın, ardından sağlayıcıyı yeniden ekleyin."
     }
   },
+  "codebuddy": {
+    "empty": {
+      "title": "Henüz özel model yok",
+      "description": "CodeBuddy'nin resmi modelleri CodeBuddy tarafından yönetilir. Resmi hesaplar arasında geçiş için hesap için bir \"CodeBuddy Resmi Oturum\" kartı oluşturup burada Ekle'ye tıklayın. ~/.codebuddy/models.json içinde zaten bulunan özel modeller burada otomatik olarak görünür. Ön ayar veya özel model eklemek için sağ üst köşedeki + düğmesini kullanın."
+    },
+    "modelsHint": "Model kimliği models.json'a yazılan id ve /model içinde seçtiğiniz addır; genellikle uç noktanın model adıdır ve eklendikten sonra değiştirilemez. Görünen ad, yukarıdaki İsim ile aynı değerdir.",
+    "modelIdDuplicate": "Bu model kimliği zaten kullanılıyor",
+    "modelIdInvalid": "Model kimliği boşlukla başlayamaz veya bitemez.",
+    "vendor": "Sağlayıcı firma",
+    "urlHint": "Tam yolu girin, genellikle /chat/completions ile biter. ${VAR} ortam değişkeni başvuruları desteklenir.",
+    "urlInvalid": "Geçerli bir http(s) adresi girin.",
+    "apiKeyPlaceholder": "API anahtarını girin veya ${MY_API_KEY} ile bir ortam değişkenine başvurun",
+    "maxInputTokens": "Maksimum giriş token",
+    "maxOutputTokens": "Maksimum çıkış token",
+    "jsonHint": "models.json içindeki tek bir model girdisi (id yukarıdaki Model kimliğinden gelir). Kaydettikten sonra CodeBuddy dosyayı kendisi yeniden yükler.",
+    "official": {
+      "presetName": "CodeBuddy Resmi Oturum",
+      "account": "Hesap",
+      "accountHint": "Bu kartın kullanacağı CodeBuddy hesabını seçin. CodeBuddy aynı anda yalnızca bir hesapla oturum açabilir: sağlayıcı listesinde bu karttaki Ekle'ye tıklayınca CodeBuddy bu hesapla oturum açar; çalışan CodeBuddy de otomatik olarak geçiş yapar.",
+      "accountDeleted": "Hesap silindi. Başka bir hesap seçin.",
+      "accountDeletedChip": "Hesap silindi",
+      "unbound": "Henüz hesap seçilmedi. Kartı düzenleyip bir hesap seçin.",
+      "statusLoading": "Hesaplar yükleniyor…",
+      "expired": "Bu hesabın oturumunun süresi doldu. Eklemeden önce Yetkilendirme Merkezi'nde yeniden oturum açın.",
+      "importCurrent": "Geçerli oturumu ekle ({{login}})",
+      "adding": "Ekleniyor…",
+      "added": "{{name}} eklendi. CodeBuddy artık bu hesapla oturum açtı; çalışan CodeBuddy otomatik geçiş yapar, yeni oturumlar da bunu kullanır.",
+      "addFailed": "Eklenemedi: {{error}}",
+      "switched": "CodeBuddy artık {{name}} ile oturum açtı; çalışan CodeBuddy otomatik geçiş yapar, yeni oturumlar da bunu kullanır.",
+      "switchFailed": "Geçiş yapılamadı: {{error}}",
+      "removeHint": "CodeBuddy aynı anda yalnızca bir hesapla oturum açabilir. Geçiş yapmak için başka bir resmi kart ekleyin."
+    },
+    "login": {
+      "confirmTitle": "Başka bir CodeBuddy hesabıyla oturum aç",
+      "confirmMessage": "CodeBuddy şu anda {{login}} ile oturum açmış durumda ve aynı anda yalnızca bir hesap kullanabilir. Devam ederseniz önce bu hesap Yetkilendirme Merkezi'ne eklenir, ardından CodeBuddy'nin oturumu geçici olarak kapatılır (oturum bilgileri silinmez, sunucuya bildirilmez) ve yeni hesapla oturum açmak için bir terminal açılır.\n\nBundan sonra oturum açmayı bitirene kadar çalışan CodeBuddy oturumları oturum kapalı görünür. Vazgeçerseniz özgün oturumu tek tıkla geri yükleyebilirsiniz.",
+      "confirm": "Devam et",
+      "signedInHint": "CodeBuddy oturum açıkken yeni bir hesapla oturum açmak önce mevcut oturumu geçici olarak kapatır: oturum açmayı bitirene kadar çalışan CodeBuddy oturumları oturum kapalı görünür.",
+      "pendingReplacing": "CodeBuddy'nin mevcut oturumu geçici olarak kapatıldı ve codebuddy bir terminalde açıldı. Yeni hesapla oturum açmak için yönergeleri izleyin; bitince hesap buraya eklenir.",
+      "restore": "Özgün oturumu geri yükle",
+      "restored": "Özgün CodeBuddy oturumu geri yüklendi.",
+      "restoreFailed": "Özgün oturum geri yüklenemedi (CodeBuddy oturum dosyasını yazıyor olabilir). Yetkilendirme Merkezi'nden veya bir terminalden yeniden oturum açın."
+    }
+  },
   "dsh": {
     "empty": {
       "title": "DeepSeek Harness sağlayıcısı ekle",
@@ -5354,9 +5510,15 @@
       "urlHint": "OpenAI uyumlu Chat Completions tam URL'si; genellikle /chat/completions ile biter.",
       "apiKeyHint": "Bu bilgisayardaki models.json dosyasında saklanır. ${ENV_VAR} başvuruları WorkBuddy tarafından genişletilir.",
       "vendor": "Sağlayıcı etiketi",
-      "modelsHint": "En az bir model ekleyin. Model kimliği API'ye olduğu gibi gönderilir.",
+      "modelsHint": "En az bir model ekleyin. Model kimliği API'ye olduğu gibi gönderilir. WorkBuddy henüz aynı modelin birden fazla kez eklenmesini desteklemediğinden bir model kimliği yalnızca bir kartta olabilir. Ad boş bırakılırsa WorkBuddy menüsünde \"sağlayıcı etiketi:model kimliği\" gösterilir.",
       "maxInputTokens": "Maks. giriş token'ı",
-      "maxOutputTokens": "Maks. çıkış token'ı"
+      "maxOutputTokens": "Maks. çıkış token'ı",
+      "thinkingEfforts": "Düşünme yoğunluğu",
+      "thinkingEffortsHint": "Seçilen seviyeler WorkBuddy'nin model menüsünde listelenir; seçilen seviye API'ye reasoning_effort olarak gönderilir. Hiçbiri seçilmezse yalnızca düşünmeyi açıp kapatan bir anahtar gösterilir.",
+      "canDisableThinking": "Düşünme kapatılabilir",
+      "modelIdTaken": "WorkBuddy henüz aynı modelin birden fazla kez eklenmesini desteklemiyor ve bu model zaten \"{{owner}}\" içinde. Bu karta taşımak için önce oradan kaldırın.",
+      "modelOwnerUser": "WorkBuddy'nin kendisinde eklenen bir model",
+      "presetModelsSkipped": "WorkBuddy henüz aynı modelin birden fazla kez eklenmesini desteklemediğinden başka kartlarda zaten bulunan modeller atlandı: {{models}}. Birini bu karta taşımak için önce mevcut kartından kaldırın, sonra burada yeniden ekleyin."
     },
     "official": {
       "presetName": "WorkBuddy Resmi Oturum",
@@ -5376,8 +5538,8 @@
       "preparedNewLogin": "Mevcut hesap kaydedildi. WorkBuddy oturum açma sayfasında açılacak; başka bir hesapla oturum açtığınızda hesap listesinde otomatik görünür.",
       "switching": "Geçiş yapılıyor…",
       "onlyOne": "WorkBuddy aynı anda yalnızca bir hesapla oturum açabilir. Geçiş yapmak için başka bir resmi kart ekleyin.",
-      "quitFirst": "Eklemeden önce WorkBuddy'den çıkın",
-      "quitFirstBody": "WorkBuddy'den tamamen çıkın (menü çubuğu / tepsi dahil), sonra tekrar Ekle'ye tıklayın; aksi halde mevcut oturumu geri yazar.",
+      "quitFirst": "Hesap değiştirmeden önce WorkBuddy'den çıkın",
+      "quitFirstBody": "WorkBuddy'den tamamen çıkın (menü çubuğu / tepsi dahil), sonra yeniden deneyin; aksi halde mevcut oturumu geri yazar.",
       "switched": "\"{{name}}\" hesabına geçildi. WorkBuddy bir sonraki açılışta bu hesabı kullanacak.",
       "switchFailed": "WorkBuddy hesabı değiştirilemedi"
     },
@@ -5386,6 +5548,8 @@
       "credits": "Kredi",
       "leftOf": "{{remaining}} / {{total}} kaldı",
       "usedOf": "{{used}} / {{total}} kullanıldı",
+      "unlimited": "Sınırsız",
+      "unlimitedUsed": "Sınırsız, {{used}} kullanıldı",
       "usedUp": "Tükendi ({{total}} üzerinden)",
       "detail": "{{total}} kredinin {{remaining}} kadarı kaldı, {{used}} kullanıldı",
       "staleNotRunning": "WorkBuddy çalışmıyor; son sonuç gösteriliyor",
@@ -5394,8 +5558,65 @@
       "staleFailed": "Bu sorgu başarısız oldu; son sonuç gösteriliyor",
       "openToQuery": "Görmek için WorkBuddy'yi açın",
       "onlyWhileRunning": "Kota yalnızca WorkBuddy çalışırken onun üzerinden sorgulanabilir",
-      "unavailable": "Kota şu anda alınamıyor"
+      "unavailable": "Kota şu anda alınamıyor",
+      "expiry": "Son kullanma",
+      "expiresOn": "{{credits}} kredinin süresi {{date}} doluyor",
+      "expiresOnShort": "Süresi doluyor {{date}}",
+      "noExpiry": "Son kullanma tarihi yok",
+      "expiryTitle": "Kredi son kullanma tarihleri",
+      "expiryShowAll": "Her kredi grubunun son kullanma tarihini göster",
+      "inTime": "{{time}}'de"
     }
+  },
+  "autoUpdate": {
+    "toggle": "Güncellemeleri otomatik indir",
+    "toggleHelp": "Yeni sürümleri arka planda indirir ve kurmadan önce sorar. Onayınız olmadan hiçbir şey kurulmaz.",
+    "unsupported": "Taşınabilir sürümde ve Linux deb / rpm paketlerinde kullanılamaz",
+    "readyTitle": "v{{version}} sürümü indirildi",
+    "readyBody": "Şimdi kurulsun mu? CC Switch yeniden başlatılacak.",
+    "readyBodyRouting": "Şimdi kurulsun mu? CC Switch yeniden başlatılacak ve yerel yönlendirme üzerinden devam eden istekler kesilecek.",
+    "later": "Daha sonra",
+    "installNow": "Kur ve yeniden başlat",
+    "installFailed": "Güncelleme kurulamadı",
+    "downloadingInline": "Yeni sürüm arka planda indiriliyor…",
+    "downloadedInline": "İndirildi"
+  },
+  "unreadableEntry": {
+    "title": "“{{name}}” okunamıyor",
+    "hint": "CC Switch'in daha yeni bir sürümüyle kaydedilmiş olabilir. Veriler olduğu gibi korunur, düzenlenemez veya etkinleştirilemez; güncelleme verileri geri getirir ya da kaydı silebilirsiniz.",
+    "confirmTitle": "Okunamayan kaydı sil",
+    "confirmMessage": "“{{name}}” silinsin mi? Yalnızca bu CC Switch kaydı silinir; uygulamaların kendi yapılandırma dosyaları değişmez."
+  },
+  "zcode": {
+    "addModel": "Model ekle",
+    "apiKeyRequired": "API anahtarı gerekli",
+    "baseUrl": "Temel URL",
+    "baseUrlHint": "Özel API uç noktası URL'si",
+    "baseUrlRequired": "Temel URL gerekli",
+    "kind": "Sağlayıcı türü",
+    "kindHint": "Bu sağlayıcının kullandığı API protokolü",
+    "kindPlaceholder": "Sağlayıcı türünü seçin",
+    "limitContext": "Bağlam",
+    "limitOutput": "Çıktı",
+    "modelId": "Model kimliği",
+    "modelLimits": "Token sınırları",
+    "modelLimitsHint": "ZCode'un önerdiği değerleri kullanmak için boş bırakın.",
+    "models": "Modeller",
+    "modelsHint": "Model kimliği, API isteklerinde gönderilen model adıdır.",
+    "noModels": "Model ayarlanmadı",
+    "providerKey": "Sağlayıcı anahtarı",
+    "providerKeyDuplicate": "Bu anahtar zaten kullanılıyor",
+    "providerKeyHint": "~/.zcode/v2/provider_config.json içindeki benzersiz tanımlayıcı. Yalnızca harf, rakam, iki nokta, alt çizgi ve kısa çizgi kullanılabilir.",
+    "providerKeyInvalid": "Geçersiz biçim. Yalnızca harf, rakam, iki nokta, alt çizgi ve kısa çizgi kullanılabilir.",
+    "providerKeyLockedHint": "Anahtar, provider_config.json içindeki providerId değeridir ve oluşturulduktan sonra değiştirilemez.",
+    "providerKeyPlaceholder": "my-provider",
+    "providerKeyRequired": "Sağlayıcı anahtarı gerekli",
+    "providerKeyStatusLoading": "Sağlayıcı anahtarının durumu yükleniyor, lütfen biraz sonra tekrar deneyin",
+    "providerName": "Sağlayıcı adı",
+    "providerNameHint": "ZCode'da gösterilen ad",
+    "providerNamePlaceholder": "Sağlayıcım",
+    "toggleModelDetails": "Model ayrıntılarını aç/kapat",
+    "activationHint": "ZCode tüm sağlayıcıları aynı anda kayıtlı tutar: kaydettiğinizde bu sağlayıcı ZCode'un listesine eklenir; etkili olması için ZCode'un sağlayıcı seçicisinden ona geçmeniz gerekir."
   },
   "modelKeepAlive": {
     "label": "Etkin tut",
@@ -5410,7 +5631,7 @@
     "minimalPromptHint": "Reply only OK. ve kısa bir Codex / Claude istemci kimliği gönderilir. Girdi kullanımını azaltmak için diğer sistem istemleri, araç açıklamaları ve bağlam çıkarılır.",
     "fullPromptHint": "Seçilen canlı tutma şablonunun tam istemi korunur. Yerel istemci şablonu tercih edilir; istemci bulunamazsa yerleşik sabit şablon kullanılır. Girdi kullanımı artabilir.",
     "help": "İstek şablonu oluşturmak için kurulu Codex / Claude Code tercih edilir. İstemci bulunamazsa otomatik olarak yerleşik sabit şablon kullanılır. Her model için kısa veya tam istem seçilebilir. Başlangıçta eşzamanlıdır; tam başarıdan sonra tek düzenli isteğe geçilir ve hata durumunda eşzamanlılık geri gelir. Sağlayıcı kotası yine tüketilir.",
-    "applyHint": "Sağlayıcı kaydedilince uygulanır. Yalnızca sağlayıcı toplama modundayken ve proxy çalışırken etkindir. Aynı sağlayıcıda sohbet sırasında duraklar. Tüm modellerin toplam arka plan istek sınırı 16’dır.",
+    "applyHint": "Sağlayıcı kaydedilince uygulanır. Yalnızca sağlayıcı toplama modundayken ve proxy çalışırken etkindir. Sohbet sırasında yalnızca aynı sağlayıcının aynı modelinin canlı tutma işlemi duraklar. Tüm modellerin toplam arka plan istek sınırı 16’dır.",
     "invalid": "Bir model adı girin. Canlı tutma aralığı 1–86400 saniye, yeniden deneme aralığı 0–86400 saniye, zaman aşımı 1–3600 saniye ve eşzamanlılık 1–64 arasında tam sayı olmalıdır.",
     "pendingSave": "Uygulamak için kaydedin / zamanlayıcı bekleniyor",
     "statusUnavailable": "Durum alınamıyor",
@@ -5434,7 +5655,7 @@
       "not_in_aggregation": "Sağlayıcı toplama modunda değil",
       "client_auth_required": "İstemcide oturum açılması gerekiyor; arka plan istekleri kullanılamıyor",
       "invalid_config": "Etkin tutma ayarlarını kontrol edin",
-      "foreground_active": "Sohbet sırasında duraklatıldı",
+      "foreground_active": "Bu model sohbette kullanılıyor; canlı tutma duraklatıldı",
       "config_unavailable": "Ayarlar okunamıyor",
       "preparing_client_template": "Canlı tutma istek şablonu hazırlanıyor",
       "mode_changing": "Mod değişirken duraklatıldı"
@@ -5451,7 +5672,7 @@
       "incomplete_response": "Tam başarılı yanıt alınamadı",
       "stream_error": "Üst sunucu akış hatası",
       "scheduler_stopped": "Zamanlayıcı durduruldu",
-      "foreground_active": "Sohbet sırasında duraklatıldı",
+      "foreground_active": "Bu model sohbette kullanılıyor; canlı tutma duraklatıldı",
       "client_not_found": "Yerel Codex / Claude Code istemcisi bulunamadı",
       "client_template_failed": "Gerçek istemci istek şablonu oluşturulamadı",
       "client_template_timeout": "Gerçek istemci istek şablonu oluşturma zaman aşımı",

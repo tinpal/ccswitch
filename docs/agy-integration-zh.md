@@ -6,7 +6,7 @@
 
 | 功能       | 实现                                                           | 数据来源 / 写入目标                                       |
 | ---------- | -------------------------------------------------------------- | --------------------------------------------------------- |
-| 供应商切换 | 官方登录切模型；第三方 Key 经「打开终端」用私有目录启动     | `~/.gemini/antigravity-cli/settings.json`、`~/.cc-switch/agy/<供应商>/` |
+| 供应商切换 | 默认卡持久生效；其他卡仍可独立打开终端     | `~/.gemini/antigravity-cli/settings.json`、`~/.cc-switch/agy/<供应商>/` |
 | 模型选择   | 手动填写、第三方 Gemini models API、当前本机 `agy models`      | `config.model.name`，兼容 `env.GEMINI_MODEL`              |
 | Token 信息 | 输入、输出、缓存读写；会话消息元数据和统一用量面板             | `brain/<id>/.system_generated/logs/transcript_full.jsonl` |
 | MCP        | 导入、编辑、独立启用/禁用、删除、重新同步                      | `~/.gemini/config/mcp_config.json`                        |
@@ -35,18 +35,21 @@
 
 官方身份由分类或明确的官方预设标记决定；供应商名称含 Google 不会自动删除其 API Key。第三方供应商须兼容 Gemini 协议，不能将任意 OpenAI/Anthropic 端点直接当作 Gemini 使用。
 
-agy 只从进程环境读 Key 和端点，不读取任何文件里的 Key，`modelProvider` 又是全局开关：写进真实 `settings.json` 后，没有带 Key 启动的 agy 会直接报错。所以两种卡分开处理：
+agy 原生支持在 `~/.gemini/antigravity-cli/settings.json` 保存模型与 `modelProvider`，但 Key 和地址仅从进程环境读取，而且不会读取 `.env`（见 [官方安装说明](https://antigravity.google/docs/install/)）。本定制版使用专用原生启动器实现普通终端中的持久配置：
 
-- **官方登录卡**：切换时只改真实 `settings.json` 的 `model`，并去掉 `modelProvider`，主题、受信工作区等其他配置保留。登录凭据由 agy 自己保管（不在 `~/.gemini` 里），CCS 不读也不碰。在哪个终端运行 `agy` 都生效。
-- **第三方 Key 卡**：只在卡片「打开终端」启动的 agy 里生效。启动命令是 `agy --gemini_dir=<私有目录>`，私有目录为 `~/.cc-switch/agy/<供应商 ID>/`：其中 `antigravity-cli/settings.json` 写 `modelProvider: "gemini"` 和模型（权限 `0600`，不含 Key），`config` 软链回 `~/.gemini/config`（Windows 先试符号链接，失败时用目录联接），MCP、Skills 和提示词照常共享。会话也存在私有目录里，删除供应商不会删掉它。切换到 Key 卡时，真实 `settings.json` 只去掉 `modelProvider`，模型不动，直接运行 `agy` 仍是官方登录。
-- **Key 怎么传**：macOS / Linux 的启动脚本先读入一个 `0600` 的临时文件，读完立即删除，再经 `env` 把 Key 和地址交给这一个 agy 进程；卡上没填地址时用 `env -u` 清掉用户 rc 里可能 export 的同名变量，以免被 rc 覆盖或误用。Windows 写进 `.bat` 的 `setlocal` 段，agy 退出后随 `endlocal` 撤掉；含非 ASCII 的路径按 #8034 的办法经环境变量转一手。Key 不出现在命令行参数里，也不写进任何常驻文件。
-- **不改 shell 启动文件，也不装包装脚本。** #8268 的测试版装过 `~/.gemini/antigravity-cli/bin/agy` 包装脚本、`env` 文件和 shell PATH 片段，新版启动时会清理：只删带 CCS 标记的脚本、`env` 文件和 PATH 片段（只剩该片段的文件整个删掉），然后按新规则把当前供应商重写一次，让 `modelProvider` 回到登录模式。没有标记的同名文件和用户的其他内容原样保留。
-- 真实 `agy` 的定位顺序（`get_agy_models` 用）：PATH（跳过旧版带标记的包装脚本）、`~/.local/bin`、`/opt/homebrew/bin`、`/usr/local/bin`，最后用登录 shell 执行一次 `command -v agy`（限时 2 秒）。从 Dock / Finder 启动 CCS 时 PATH 只有系统目录，所以后几步不可省。「打开终端」按终端里的 PATH 找 agy，不用这个解析。
-- 已经运行的 agy 进程不会热切换。
+- 首次保存卡片或点击「设为默认」时，保留原生设置的其他字段，只更新 `model` 与 `modelProvider`。编辑默认卡并保存会同步更新；编辑其他卡只保存卡片。
+- 默认第三方卡使用 `modelProvider: "gemini"`。默认官方卡移除该字段，清除传给 agy 的第三方环境变量，并在需要时应用授权中心的账号绑定。
+- Key 和地址持久保存在 `~/.gemini/antigravity-cli/cc-switch/launcher.conf`，不伪装为 agy 能读取的原生 JSON 字段。该文件按私有文件写入，Unix 权限为 `0600`。内容是数据，不由 shell 执行；错误和命令行不包含凭据。
+- 专用 `bin/agy.exe`（Unix 为 `bin/agy`）是独立原生程序，CC Switch 关闭后仍可运行。只给真实 agy 的子进程设置 Key 和地址，原样传递参数、当前目录、标准流和退出码。Windows 注册用户 PATH，Unix 写入有标记的 shell PATH 片段；不设置用户级 Gemini 凭据变量，不改 Gemini CLI 配置。安装后请重新打开终端。显式运行原安装路径的 agy 可执行文件会绕过启动器。
+- 「打开终端」仍支持按卡片临时启动，用供应商私有目录隔离模型并共享 MCP、Skills 和提示词；它不会改变终端默认卡。恢复这些会话时使用相应卡片的凭据。
+- 授权中心的登录、官方模型列表和官方额度查询使用独立的官方配置目录，避免受第三方默认卡影响。真实 agy 的定位跳过专用启动器，防止递归启动；旧版清理只识别旧标记，不会移除新的启动器或重置其默认模型。
+- 已经运行的 agy 会话不会热切换。变更对下一次启动生效。删除默认卡前先切换到其他卡，保留历史会话目录。
 
-模型配置和当前供应商指针共用现有 `AppWrite` 操作日志。写入前验证 JSON；发布中断后使用已有恢复机制补完文件及指针。损坏配置不会按空文件重建；agy 还没写出 `settings.json` 时切到 Key 卡也不会替它创建空文件。
+原生模型设置、持久启动器配置和默认供应商指针经现有 AppWrite 操作日志一起提交。写入前检查 JSON，损坏文件不会被空配置覆盖；发布中断后按原有恢复机制完成文件与指针。原生设置尚不存在时，首次设置默认卡会创建它。旧终端版遗留的数据库指针不会自动启用专用启动器。
 
-新增供应商遵循 CCS 原有生命周期，前端不再无条件追加一次切换。原生 `settings.json` 不存在时返回配置缺失，启动导入不会生成虚构的 default/current。agy 首次启动自己会写出不含供应商信息的 `settings.json`，这样的配置也不会被导入：只有带模型的配置才会作为 `default` 导入。全量同步（配置导入、云同步）对没有真实内容的当前供应商不执行任何写入。官方模型按钮读取当前本机 agy 配置；目标供应商尚未启用或尚未登录时仍可手工填入模型。
+### 本次验证
+
+按用户要求，只执行 TypeScript 类型检查与 Windows 发布构建；未新增或运行测试，也未发送真实模型请求。下文的验证记录来自此前的集成工作，不表示本次执行过这些检查。
 
 ## 数据持久化和兼容性
 
@@ -76,7 +79,7 @@ Token 用量只导入完成的模型响应。实测使用本地模拟 Gemini SSE
 
 用量模型优先取 JSONL 响应中的模型字段或该步骤之前的 `Model Selection` 事件。两者均缺失时（例如子代理会话），从同一 CLI、IDE 或私有目录下的 `conversations/<id>.db` 只读查询：通过 `steps.metadata` 的生成记录编号，读取对应 `gen_metadata` 中的模型名称：优先取带档位的完整 ID（如 `gemini-4-argon-high`，与 `Model Selection` 得到的 ID 一致，计价时剥掉档位；旧版若记的是显示名也按同样规则转换），没有时回退到基础模型名（如 `gemini-3.8-flash-n`）。Protobuf 仅解析关联和模型字段，不通过对话正文或 `flash`、`pro` 档位猜测模型。数据库忙或不可读时继续导入 Token，保留已经恢复的模型名称；后续同步可补全仍保留的 `unknown` 明细。
 
-无法确定的模型仍记为 `unknown`。费用沿用现有模型价格表估算，不代表实际账单；查不到价格时为 0；只有基础模型名时，`-n`、`-tiered` 等原生后缀也沿用同一价格匹配规则，不按后缀推定价格。用量导入不从当前供应商反推历史模型，也不更改原生登录、订阅额度或计费。
+无法确定的模型仍记为 `unknown`。费用沿用现有模型价格表估算，不代表实际账单；查不到价格时为 0；Gemini Flash 的原生 `-tiered` 接口名（如 `gemini-3.8-flash-tiered`、`gemini-3.7-flash-tiered`）在没有独立自定义价格时精确回退到同名基础 `gemini-<版本>-flash` 价格估算（不会前缀匹配到 `-flash-lite` 等子型号），`-n` 等其他原生后缀仍沿用原有价格匹配规则。用量导入不从当前供应商反推历史模型，也不更改原生登录、订阅额度或计费。
 
 ## 验证
 

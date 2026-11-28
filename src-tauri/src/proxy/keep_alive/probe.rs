@@ -21,7 +21,11 @@ pub(super) struct ProbeError {
 
 impl ProbeError {
     pub fn new(code: &'static str, http_status: Option<u16>) -> Self {
-        Self { code, http_status, detail: None }
+        Self {
+            code,
+            http_status,
+            detail: None,
+        }
     }
 
     fn from_proxy(error: ProxyError) -> Self {
@@ -39,7 +43,7 @@ impl ProbeError {
             ProxyError::ConfigError(_)
             | ProxyError::NoAvailableProvider
             | ProxyError::NoProvidersConfigured => Self::new("configuration_error", None),
-            ProxyError::Timeout(_) | ProxyError::StreamIdleTimeout(_) => Self::new("timeout", None),
+            ProxyError::Timeout(_) => Self::new("timeout", None),
             ProxyError::ResponseBodyTooLarge(_) => Self::new("response_too_large", None),
             _ => Self::new("request_failed", None),
         };
