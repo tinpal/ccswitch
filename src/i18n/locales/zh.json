@@ -5621,10 +5621,8 @@
   "modelFingerprint": {
     "label": "模型指纹",
     "mode": "探测类型",
-    "description": "使用供应商配置收集 3 份有效回答，失败时补试，最多尝试 6 次，然后在本地进行 ModelTrace 归因。最多同时探测 {{concurrency}} 个模型，指纹请求总并发也限制为 {{concurrency}}。关闭面板会取消未完成的探测。",
+    "description": "使用供应商配置和完整客户端请求模板，仅替换指纹测试消息，收集 3 份有效回答，失败时补试，最多尝试 6 次，然后在本地进行 ModelTrace 归因。最多同时探测 {{concurrency}} 个模型，指纹请求总并发也限制为 {{concurrency}}。关闭面板会取消未完成的探测。",
     "bankModels": "{{count}} 个候选模型",
-    "keepIdentity": "兼容客户端专用渠道",
-    "keepIdentityHint": "保留简短的 Codex / Claude 身份提示；普通 API 建议关闭，以减少提示词对指纹的影响。官方 Claude 登录自动保留所需的客户端身份提示。",
     "analyzing": "正在本地归因…",
     "rejected": "未匹配（拒绝归因）",
     "start": "开始指纹测试",
@@ -5660,8 +5658,8 @@
     "latencyHint": "将每份有效回答从请求发出到完整接收的耗时相加，随完成的样本更新。请求可能并行；模板准备和本地指纹计算不计入。"
   },
   "modelLatencyBatch": {
-    "title": "一键探测",
-    "description": "从不同供应商添加模型，使用已保存的连接配置。每个模型连续串行请求 5 次并计算总耗时，最多同时探测 {{concurrency}} 个模型。关闭面板会取消未完成的探测。",
+    "title": "模型检测",
+    "description": "使用完整客户端请求模板执行相同的固定输出任务，每个模型串行测量 {{count}} 次，同时检测 {{concurrency}} 个模型。记录首字、生成速度、完整耗时和有效完成率；失败也计入尝试次数。",
     "provider": "供应商",
     "search": "搜索模型列表",
     "chooseModels": "勾选模型加入列表，可切换供应商继续添加",
@@ -5686,10 +5684,10 @@
     "fetchFailed": "拉取模型失败"
   },
   "modelLatencyProbe": {
-    "label": "探测延迟",
+    "label": "性能测试",
     "cancel": "取消探测",
     "cancelling": "取消中…",
-    "hint": "使用当前表单配置和精简提示词模板（Reply only OK.），连续串行发送 5 次请求。总延迟为每次从请求发出到完整收到回复的耗时之和，不含模板准备时间。失败时停止，可随时取消。",
+    "hint": "默认并发为 1，减少模型之间互相抢占；并发测试可选最多 10 个。任务为逐行直接输出同一句英文 32 次。比较时请使用相同模型、测量次数与并发数，并结合缓存命中情况。首轮不保证是冷缓存。",
     "running": "探测中 {{current}}/5",
     "total": "5 次总计 {{time}}",
     "partial": "累计 {{time}}",
@@ -5853,5 +5851,46 @@
     "maxIntervalSeconds": "最大间隔（秒）",
     "exponentialHint": "连续失败时，等待上限按初始值的 1、2、4、8…倍增长，达到最大间隔后封顶；每次在 0 到当前上限之间随机等待，各并发请求独立计算。成功后重置，成功保活间隔保持原设置。",
     "invalid": "初始和最大间隔须为 1–86400 秒的整数，且最大间隔不能小于初始间隔。"
+  },
+  "modelPerformance": {
+    "label": "性能测试",
+    "start": "开始性能测试",
+    "requestCount": "测量次数",
+    "concurrency": "并发模型",
+    "successful": "成功",
+    "measurementDetails": "每次请求与统计口径",
+    "charactersUnit": "字符/s",
+    "metrics": {
+      "firstText": "首字中位数",
+      "complete": "完成中位数",
+      "generation": "生成速度中位数",
+      "throughput": "端到端吞吐量中位数",
+      "characters": "文字流速中位数",
+      "success": "有效完成率",
+      "slowest": "最慢一次",
+      "p95": "完成耗时 P95"
+    },
+    "columns": {
+      "attempt": "次数",
+      "status": "结果",
+      "firstText": "首字",
+      "complete": "完整耗时",
+      "generation": "生成速度",
+      "output": "输出 tokens",
+      "cache": "缓存 tokens"
+    },
+    "description": "使用完整客户端请求模板执行相同的固定输出任务，每个模型串行测量 {{count}} 次，同时检测 {{concurrency}} 个模型。记录首字、生成速度、完整耗时和有效完成率；失败也计入尝试次数。",
+    "comparisonHint": "默认并发为 1，减少模型之间互相抢占；并发测试可选最多 10 个。任务为逐行直接输出同一句英文 32 次。比较时请使用相同模型、测量次数与并发数，并结合缓存命中情况。首轮不保证是冷缓存。",
+    "metricHint": "首字只计第一个可见文字，跳过响应头、心跳和空帧。生成速度使用上游报告的输出 tokens 与可观察的生成时段，包含已观察到的推理；缺少用量、生成阶段无法观察或一次性缓冲返回时不估算。端到端吞吐量为输出 tokens 除以完整耗时，包含等待与推理。时延和速度汇总取有效样本中位数，P95 需 20 个有效样本。字符流速单独按实际文字计算，不替代 token 统计。",
+    "cacheHits": "{{count}} 次有缓存数据的有效回答中，{{hits}} 次上报缓存命中。",
+    "phases": {
+      "running": "测试中 {{current}}/{{total}}",
+      "completed": "已完成 · 有效 {{completed}}/{{attempted}}",
+      "cancelled": "已取消 · 有效 {{completed}}/{{attempted}}",
+      "error": "未完成 · 有效 {{completed}}/{{attempted}}"
+    },
+    "errors": {
+      "benchmark_output_mismatch": "未按固定测试任务完整输出，本次不计入性能样本"
+    }
   }
 }

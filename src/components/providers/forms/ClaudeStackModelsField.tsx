@@ -12,8 +12,7 @@ import type { ClaudeStackModel, Provider } from "@/types";
 import { useModelKeepAliveStatus } from "@/lib/query/proxy";
 import { modelKeepAliveConfig } from "@/lib/modelKeepAlive";
 import { ModelKeepAliveField } from "./ModelKeepAliveField";
-import { ModelLatencyProbeButton } from "./ModelLatencyProbeButton";
-import { ModelFingerprintProbeButton } from "./ModelFingerprintProbeButton";
+import { ModelProbeButton } from "./ModelProbeButton";
 import {
   FetchedModelPicker,
   type FetchedModelSelection,
@@ -298,16 +297,7 @@ export function ClaudeStackModelsField({
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </HoverTip>
-                  <ModelLatencyProbeButton
-                    appType="claude"
-                    providerId={providerId}
-                    model={modelBase}
-                    getProvider={getModelProbeProvider}
-                    timeoutSeconds={
-                      modelKeepAliveConfig(row.keepAlive).timeoutSeconds
-                    }
-                  />
-                  <ModelFingerprintProbeButton
+                  <ModelProbeButton
                     appType="claude"
                     model={modelBase}
                     keepAlive={row.keepAlive}

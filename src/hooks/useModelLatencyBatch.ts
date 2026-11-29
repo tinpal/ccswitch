@@ -6,7 +6,7 @@ import { ModelTraceAnalyzer } from "@/lib/modelTrace/analyzer";
 import { generateChallenges } from "@/lib/modelTrace/vendor/challenge-browser.js";
 import type { ModelTraceResult } from "@/lib/modelTrace/types";
 
-export type ModelProbeMode = "latency" | "fingerprint";
+export type ModelProbeMode = "performance" | "fingerprint";
 
 export interface ModelLatencyTarget {
   key: string;
@@ -43,25 +43,28 @@ interface Run {
   cancelled: boolean;
   disposed: boolean;
   mode: ModelProbeMode;
+  concurrency: number;
 }
 
 const initial = (
   phase: ModelLatencyBatchProgress["phase"],
-  mode: ModelProbeMode = "latency",
+  mode: ModelProbeMode = "performance",
+  requestCount = 5,
 ): ModelLatencyBatchProgress => ({
   phase,
   currentRequest: phase === "queued" ? 0 : 1,
   completedRequests: 0,
-  totalRequests: mode === "fingerprint" ? 3 : 5,
+  totalRequests: mode === "fingerprint" ? 3 : requestCount,
   totalLatencyMs: 0,
   requestLatenciesMs: [],
+  samples: [],
   error: null,
   httpStatus: null,
 });
 
 export const MAX_CONCURRENT_MODEL_PROBES = 10;
 
-/** Each native batch sends its five requests serially. */
+/** Performance attempts are serial per model; cross-model concurrency is explicit. */
 export function useModelLatencyBatch() {
   const current = useRef<Run | null>(null);
   const analyzer = useRef<ModelTraceAnalyzer | null>(null);
@@ -115,21 +118,34 @@ export function useModelLatencyBatch() {
 
   const start = (
     targets: ModelLatencyTarget[],
-    mode: ModelProbeMode = "latency",
-    keepClientIdentity = false,
+    mode: ModelProbeMode = "performance",
+    options: { concurrency?: number; requestCount?: number } = {},
   ) => {
     if (current.current || targets.length === 0) return;
+    const requestCount = [5, 10, 20].includes(options.requestCount ?? 5)
+      ? (options.requestCount ?? 5)
+      : 5;
     const run: Run = {
       queue: [...targets],
       active: new Map(),
       cancelled: false,
       disposed: false,
       mode,
+      concurrency:
+        mode === "fingerprint"
+          ? MAX_CONCURRENT_MODEL_PROBES
+          : Math.min(
+              MAX_CONCURRENT_MODEL_PROBES,
+              Math.max(1, options.concurrency ?? 1),
+            ),
     };
     current.current = run;
     setResults(
       Object.fromEntries(
-        targets.map((target) => [target.key, initial("queued", mode)]),
+        targets.map((target) => [
+          target.key,
+          initial("queued", mode, requestCount),
+        ]),
       ),
     );
     setRunning(true);
@@ -152,17 +168,17 @@ export function useModelLatencyBatch() {
       if (current.current !== run || run.disposed) return;
       while (
         !run.cancelled &&
-        run.active.size < MAX_CONCURRENT_MODEL_PROBES &&
+        run.active.size < run.concurrency &&
         run.queue.length > 0
       ) {
         const target = run.queue.shift()!;
         const job: Job = { target, cancelRequested: false, finished: false };
         job.finish = (progress) => finish(job, progress);
         run.active.set(target.key, job);
-        publish(target.key, initial("running", mode));
+        publish(target.key, initial("running", mode, requestCount));
         const onProgress = (progress: ModelLatencyProbeProgress) => {
           if (job.finished || run.disposed) return;
-          if (mode === "latency") {
+          if (mode === "performance") {
             if (progress.phase === "running") publish(target.key, progress);
             else finish(job, progress);
             return;
@@ -238,14 +254,14 @@ export function useModelLatencyBatch() {
                 target.model,
                 Math.max(240, target.timeoutSeconds),
                 generateChallenges(6),
-                keepClientIdentity,
                 onProgress,
               )
-            : proxyApi.startModelLatencyProbe(
+            : proxyApi.startModelPerformanceProbe(
                 target.appType,
                 target.provider,
                 target.model,
-                target.timeoutSeconds,
+                Math.max(240, target.timeoutSeconds),
+                requestCount,
                 onProgress,
               );
         void startRequest

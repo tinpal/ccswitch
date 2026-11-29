@@ -71,8 +71,7 @@ import EndpointSpeedTest from "./EndpointSpeedTest";
 import { useModelKeepAliveStatus } from "@/lib/query/proxy";
 import { modelKeepAliveConfig } from "@/lib/modelKeepAlive";
 import { ModelKeepAliveField } from "./ModelKeepAliveField";
-import { ModelLatencyProbeButton } from "./ModelLatencyProbeButton";
-import { ModelFingerprintProbeButton } from "./ModelFingerprintProbeButton";
+import { ModelProbeButton } from "./ModelProbeButton";
 import { CodexOAuthSection } from "./CodexOAuthSection";
 import { CopilotAuthSection } from "./CopilotAuthSection";
 import {
@@ -1991,16 +1990,7 @@ export function CodexFormFields({
                     </HoverTip>
                     {appId === "codex" && getModelProbeProvider && (
                       <>
-                        <ModelLatencyProbeButton
-                          appType="codex"
-                          providerId={providerId}
-                          model={row.model}
-                          getProvider={getModelProbeProvider}
-                          timeoutSeconds={
-                            modelKeepAliveConfig(row.keepAlive).timeoutSeconds
-                          }
-                        />
-                        <ModelFingerprintProbeButton
+                        <ModelProbeButton
                           appType="codex"
                           model={row.model}
                           keepAlive={row.keepAlive}

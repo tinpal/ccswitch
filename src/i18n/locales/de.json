@@ -5597,10 +5597,8 @@
   "modelFingerprint": {
     "label": "Modellfingerabdruck",
     "mode": "Prüfart",
-    "description": "Sammelt mit den Anbietereinstellungen 3 gültige Antworten in höchstens 6 Versuchen und berechnet die ModelTrace-Zuordnung lokal. Bis zu {{concurrency}} Modelle und {{concurrency}} Fingerabdruck-Anfragen laufen gleichzeitig. Schließen bricht offene Prüfungen ab.",
+    "description": "Verwendet die Anbietereinstellungen und die vollständige Client-Anfragevorlage; nur die Fingerabdruck-Testnachricht wird ersetzt. Sammelt 3 gültige Antworten in höchstens 6 Versuchen und führt ModelTrace lokal aus. Bis zu {{concurrency}} Modelle und {{concurrency}} Fingerabdruck-Anfragen laufen gleichzeitig. Beim Schließen werden unvollständige Prüfungen abgebrochen.",
     "bankModels": "{{count}} Modellkandidaten",
-    "keepIdentity": "Kompatibilität für reine Client-Gateways",
-    "keepIdentityHint": "Kurze Codex-/Claude-Identität beibehalten. Für gewöhnliche APIs deaktivieren. Offizielle Claude-Anmeldungen behalten die erforderliche Client-Identität automatisch bei.",
     "analyzing": "Lokale Analyse…",
     "rejected": "Keine Zuordnung (abgelehnt)",
     "start": "Fingerabdruck prüfen",
@@ -5636,8 +5634,8 @@
     "latencyHint": "Summe der Zeiten vom Senden bis zum vollständigen Empfang gültiger Antworten. Parallele Anfragen werden addiert; Vorlagenvorbereitung und lokale Berechnung werden nicht mitgezählt."
   },
   "modelLatencyBatch": {
-    "title": "Stapelprüfung",
-    "description": "Modelle verschiedener Anbieter mit ihren gespeicherten Verbindungseinstellungen hinzufügen. Jedes Modell sendet 5 Anfragen nacheinander und zeigt deren Gesamtzeit. Bis zu {{concurrency}} Modelle laufen gleichzeitig. Beim Schließen werden offene Prüfungen abgebrochen.",
+    "title": "Modellprüfung",
+    "description": "Führt dieselbe feste Ausgabeaufgabe mit der vollständigen Client-Anfragevorlage aus: {{count}} aufeinanderfolgende Versuche je Modell, {{concurrency}} Modelle gleichzeitig. Misst ersten Text, Generierungsrate, Abschlusszeit und gültige Antworten. Fehler zählen als Versuche.",
     "provider": "Anbieter",
     "search": "Modellliste durchsuchen",
     "chooseModels": "Modelle auswählen und weitere Anbieter hinzufügen",
@@ -5662,10 +5660,10 @@
     "fetchFailed": "Modelle konnten nicht abgerufen werden"
   },
   "modelLatencyProbe": {
-    "label": "Latenz prüfen",
+    "label": "Leistungstest",
     "cancel": "Abbrechen",
     "cancelling": "Wird abgebrochen…",
-    "hint": "Sendet mit den aktuellen Formulareinstellungen und der kurzen Vorlage (Reply only OK.) 5 Anfragen nacheinander. Die Gesamtlatenz addiert die Zeit vom Senden jeder Anfrage bis zum vollständigen Empfang der Antwort, ohne Vorbereitungszeit. Stoppt bei Fehlern; jederzeit abbrechbar.",
+    "hint": "Standardmäßig läuft ein Modell, um gegenseitige Beeinflussung zu reduzieren; für parallele Tests sind bis zu 10 möglich. Die Aufgabe wiederholt einen englischen Satz in 32 Zeilen ohne Werkzeuge. Vergleichen Sie dasselbe Modell bei gleicher Versuchszahl und Parallelität und beachten Sie Cache-Treffer. Der erste Versuch ist nicht zwingend ohne Cache.",
     "running": "Prüfung {{current}}/5",
     "total": "5 Anfragen: {{time}}",
     "partial": "Gesamt {{time}}",
@@ -5713,5 +5711,46 @@
     },
     "description": "Fehler bei Keep-alive, manuellen Prüfungen und Wiederholungen im Aggregationsmodus prüfen.",
     "empty": "Noch keine Upstream-Fehler. Fehler bei Keep-alive, manuellen Prüfungen und Aggregationswiederholungen erscheinen hier."
+  },
+  "modelPerformance": {
+    "label": "Leistungstest",
+    "start": "Leistungstest starten",
+    "requestCount": "Versuche",
+    "concurrency": "Parallele Modelle",
+    "successful": "Erfolgreich",
+    "measurementDetails": "Einzelanfragen und Messverfahren",
+    "charactersUnit": "Zeichen/s",
+    "metrics": {
+      "firstText": "Median erster Text",
+      "complete": "Median Abschluss",
+      "generation": "Median Generierungsrate",
+      "throughput": "Median Gesamtdurchsatz",
+      "characters": "Median Textübertragung",
+      "success": "Gültige Antworten",
+      "slowest": "Langsamste Antwort",
+      "p95": "Abschluss P95"
+    },
+    "columns": {
+      "attempt": "Versuch",
+      "status": "Ergebnis",
+      "firstText": "Erster Text",
+      "complete": "Vollständige Antwort",
+      "generation": "Generierungsrate",
+      "output": "Ausgabe-Tokens",
+      "cache": "Cache-Tokens"
+    },
+    "description": "Führt dieselbe feste Ausgabeaufgabe mit der vollständigen Client-Anfragevorlage aus: {{count}} aufeinanderfolgende Versuche je Modell, {{concurrency}} Modelle gleichzeitig. Misst ersten Text, Generierungsrate, Abschlusszeit und gültige Antworten. Fehler zählen als Versuche.",
+    "comparisonHint": "Standardmäßig läuft ein Modell, um gegenseitige Beeinflussung zu reduzieren; für parallele Tests sind bis zu 10 möglich. Die Aufgabe wiederholt einen englischen Satz in 32 Zeilen ohne Werkzeuge. Vergleichen Sie dasselbe Modell bei gleicher Versuchszahl und Parallelität und beachten Sie Cache-Treffer. Der erste Versuch ist nicht zwingend ohne Cache.",
+    "metricHint": "Erster Text zählt sichtbaren Text, keine Header, Heartbeats oder leeren Ereignisse. Die Generierungsrate nutzt gemeldete Ausgabe-Tokens und den beobachteten Generierungszeitraum einschließlich beobachteter Denkschritte. Ohne Nutzungsdaten oder beobachtbaren Zeitraum sowie bei gepufferter Einmalausgabe wird sie nicht geschätzt. Der Gesamtdurchsatz teilt Ausgabe-Tokens durch die vollständige Anfragezeit einschließlich Warten und Denken. Zusammenfassungen zeigen Mediane gültiger Antworten; P95 erfordert 20 gültige Antworten. Zeichenraten zählen echten Text und ersetzen keine Token-Zahlen.",
+    "cacheHits": "{{hits}} Cache-Treffer bei {{count}} gültigen Antworten mit Cache-Daten.",
+    "phases": {
+      "running": "Prüfung {{current}}/{{total}}",
+      "completed": "Abgeschlossen · gültig {{completed}}/{{attempted}}",
+      "cancelled": "Abgebrochen · gültig {{completed}}/{{attempted}}",
+      "error": "Unvollständig · gültig {{completed}}/{{attempted}}"
+    },
+    "errors": {
+      "benchmark_output_mismatch": "Die feste Ausgabeaufgabe wurde nicht erfüllt; kein Leistungsmesswert"
+    }
   }
 }

@@ -1,6 +1,6 @@
-//! User-triggered, cancellable batches of five complete template requests.
+//! Cancellable performance checks using a fixed task and complete client templates.
 
-use super::{probe, TaskSpec};
+use super::{measurements::ProbeSample, probe, TaskSpec};
 use crate::{
     app_config::AppType,
     provider::{ModelKeepAliveConfig, Provider},
@@ -18,7 +18,9 @@ use std::{
 };
 use tokio::sync::watch;
 
-const REQUEST_COUNT: u8 = 5;
+const BENCHMARK_LINE: &str = "The quick brown fox jumps over the lazy dog.";
+const BENCHMARK_LINES: usize = 32;
+const BENCHMARK_PROMPT: &str = "This is a text generation speed measurement. Output the following sentence exactly 32 times, one sentence on each line:\nThe quick brown fox jumps over the lazy dog.\nOutput the sentences directly. Do not add numbering, quotes, Markdown, explanations, or any other text. Do not use tools or code. Do not abbreviate or describe the repetition.";
 static BATCHES: LazyLock<Mutex<HashMap<String, watch::Sender<bool>>>> =
     LazyLock::new(Default::default);
 
@@ -50,6 +52,8 @@ pub struct ModelLatencyProbeProgress {
     pub total_requests: u8,
     pub total_latency_ms: f64,
     pub request_latencies_ms: Vec<f64>,
+    pub samples: Vec<ProbeSample>,
+    pub attempted_requests: u8,
     pub error: Option<&'static str>,
     pub http_status: Option<u16>,
 }
@@ -79,17 +83,21 @@ pub fn start(
     provider: Provider,
     model: String,
     timeout_seconds: u32,
+    request_count: u8,
     on_progress: impl Fn(ModelLatencyProbeProgress) -> bool + Send + 'static,
 ) -> Result<String, String> {
     if !matches!(app, AppType::Claude | AppType::Codex) {
         return Err("unsupported_app".into());
     }
     let model = model.trim().to_string();
-    if model.is_empty() || !(1..=3600).contains(&timeout_seconds) {
+    if model.is_empty()
+        || !(1..=3600).contains(&timeout_seconds)
+        || ![5, 10, 20].contains(&request_count)
+    {
         return Err("configuration_error".into());
     }
     let (id, mut cancelled, guard) = register()?;
-    let log_id = format!("latency-probe:{id}");
+    let log_id = format!("performance-probe:{id}");
     // Manual template probes share the existing keep-alive diagnostic category.
     // The prefix identifies them without a database migration.
     let error_log = UpstreamErrorContext::new(
@@ -112,7 +120,7 @@ pub fn start(
                 model: model.clone(),
                 config: ModelKeepAliveConfig {
                     timeout_seconds,
-                    use_minimal_prompt: true,
+                    use_minimal_prompt: false,
                     ..Default::default()
                 },
                 pause_reason: None,
@@ -123,13 +131,15 @@ pub fn start(
             phase: "running",
             current_request: 0,
             completed_requests: 0,
-            total_requests: REQUEST_COUNT,
+            total_requests: request_count,
             total_latency_ms: 0.0,
             request_latencies_ms: Vec::new(),
+            samples: Vec::new(),
+            attempted_requests: 0,
             error: None,
             http_status: None,
         };
-        for request_number in 1..=REQUEST_COUNT {
+        for request_number in 1..=request_count {
             if *cancelled.borrow() {
                 progress.phase = "cancelled";
                 break;
@@ -151,29 +161,67 @@ pub fn start(
                 }
                 result = tokio::time::timeout(
                     Duration::from_secs(timeout_seconds as u64),
-                    probe::request(
-                        &state, &app, &provider, &model, timeout_seconds, true,
-                        &status, &response_meta, Some(&timing),
+                    probe::request_with_prompt(
+                        &state, &app, &provider, &model, timeout_seconds, false,
+                        &status, &response_meta, Some(&timing), Some(BENCHMARK_PROMPT),
                     ),
                 ) => result.unwrap_or_else(|_| Err(probe::ProbeError::new("timeout", None))),
             };
+            progress.attempted_requests += 1;
             match result {
-                Ok(http_status) => {
-                    let Some(elapsed) = timing.elapsed_ms() else {
-                        progress.phase = "error";
-                        progress.error = Some("request_failed");
-                        break;
-                    };
-                    progress.request_latencies_ms.push(elapsed);
-                    progress.completed_requests += 1;
-                    progress.total_latency_ms += elapsed;
-                    progress.http_status = Some(http_status);
+                Ok(response) => {
+                    let lines = response
+                        .text
+                        .lines()
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .collect::<Vec<_>>();
+                    let matched = lines.len() == BENCHMARK_LINES
+                        && lines.iter().all(|line| *line == BENCHMARK_LINE);
+                    let error = (!matched).then_some("benchmark_output_mismatch");
+                    if matched {
+                        progress
+                            .request_latencies_ms
+                            .push(response.metrics.elapsed_ms);
+                        progress.completed_requests += 1;
+                        progress.total_latency_ms += response.metrics.elapsed_ms;
+                        if progress.error.is_none() {
+                            progress.http_status = Some(response.status);
+                        }
+                    } else {
+                        progress.error = error;
+                        progress.http_status = Some(response.status);
+                        error_log
+                            .record(
+                                Some(response.status),
+                                "benchmark_output_mismatch",
+                                None,
+                                response_meta.request_id(),
+                                u64::from(request_number),
+                                timing
+                                    .elapsed()
+                                    .unwrap_or_else(|| attempt_started.elapsed()),
+                            )
+                            .await;
+                    }
+                    progress.samples.push(ProbeSample::reply(
+                        usize::from(request_number),
+                        response.status,
+                        response.metrics,
+                        error,
+                    ));
                 }
                 Err(error) => {
-                    // Partial/failed replies never count as complete samples.
-                    progress.phase = "error";
+                    // Keep measuring the fixed number of attempts so success
+                    // rates include failures instead of hiding them in retries.
                     progress.error = Some(error.code);
                     progress.http_status = error.http_status;
+                    progress.samples.push(ProbeSample::failure(
+                        usize::from(request_number),
+                        error.http_status,
+                        error.code,
+                        timing.elapsed_ms(),
+                    ));
                     let elapsed = timing
                         .elapsed()
                         .unwrap_or_else(|| attempt_started.elapsed());
@@ -195,12 +243,22 @@ pub fn start(
                             elapsed,
                         )
                         .await;
-                    break;
+                    // Local auth/configuration failures are not speed samples.
+                    // Avoid refreshing or resending definitively rejected keys.
+                    if timing.elapsed_ms().is_none()
+                        || matches!(error.http_status, Some(401 | 403 | 404))
+                    {
+                        break;
+                    }
                 }
             }
         }
-        if progress.completed_requests == REQUEST_COUNT {
-            progress.phase = "completed";
+        if progress.phase != "cancelled" {
+            progress.phase = if progress.completed_requests > 0 {
+                "completed"
+            } else {
+                "error"
+            };
         }
         on_progress(progress);
     });

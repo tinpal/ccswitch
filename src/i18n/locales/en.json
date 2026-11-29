@@ -5621,10 +5621,8 @@
   "modelFingerprint": {
     "label": "Model fingerprint",
     "mode": "Probe type",
-    "description": "Collect 3 valid replies using the provider settings, retrying failures up to 6 attempts, then run ModelTrace attribution locally. Up to {{concurrency}} models and {{concurrency}} fingerprint requests run at once. Closing the panel cancels unfinished probes.",
+    "description": "Use the provider settings and full client request template, replacing only the fingerprint test message. Collect 3 valid replies, retrying failures up to 6 attempts, then run ModelTrace attribution locally. Up to {{concurrency}} models and {{concurrency}} fingerprint requests run at once. Closing the panel cancels unfinished probes.",
     "bankModels": "{{count}} candidate models",
-    "keepIdentity": "Client-only gateway compatibility",
-    "keepIdentityHint": "Keep the short Codex / Claude identity prompt. Leave off for ordinary APIs to reduce prompt influence. Official Claude login automatically retains the required client identity.",
     "analyzing": "Analyzing locally…",
     "rejected": "Unmatched (attribution rejected)",
     "start": "Start fingerprint test",
@@ -5660,8 +5658,8 @@
     "latencyHint": "Sum of send-to-complete times for valid replies, updated as samples finish. Requests may run in parallel; template preparation and local inference are excluded."
   },
   "modelLatencyBatch": {
-    "title": "Batch probe",
-    "description": "Add models from different providers using their saved connection settings. Each model sends 5 consecutive requests and reports their total time. Up to {{concurrency}} models run at once. Closing this panel cancels unfinished probes.",
+    "title": "Model checks",
+    "description": "Run the same fixed output task with the full client request template, making {{count}} serial attempts per model with {{concurrency}} models at once. Measure first text, generation rate, completion time and valid completion rate. Failed requests also count as attempts.",
     "provider": "Provider",
     "search": "Search model list",
     "chooseModels": "Select models, then switch providers to add more",
@@ -5686,10 +5684,10 @@
     "fetchFailed": "Could not fetch models"
   },
   "modelLatencyProbe": {
-    "label": "Probe latency",
+    "label": "Performance test",
     "cancel": "Cancel probe",
     "cancelling": "Cancelling…",
-    "hint": "Send 5 consecutive requests using the current form settings and the minimal prompt template (Reply only OK.). Total latency is the sum of the time from sending each request to receiving its complete reply, excluding template preparation. Stops on failure; cancel at any time.",
+    "hint": "Concurrency defaults to 1 to reduce interference; up to 10 models are available for concurrent tests. The task repeats one English sentence on 32 lines, without tools. Compare the same model, attempt count and concurrency, and check reported cache hits. The first attempt is not guaranteed to have a cold cache.",
     "running": "Probing {{current}}/5",
     "total": "5 requests: {{time}}",
     "partial": "Total {{time}}",
@@ -5853,5 +5851,46 @@
     "maxIntervalSeconds": "Maximum delay (seconds)",
     "exponentialHint": "On consecutive failures, the delay limit doubles (1×, 2×, 4×, 8×…) up to the maximum. Each parallel request waits a random time between zero and its current limit. Success resets backoff; the successful keep-alive interval stays as configured.",
     "invalid": "Both delays must be whole seconds from 1 to 86400, and the maximum must be at least the initial delay."
+  },
+  "modelPerformance": {
+    "label": "Performance test",
+    "start": "Start performance test",
+    "requestCount": "Attempts",
+    "concurrency": "Concurrent models",
+    "successful": "Success",
+    "measurementDetails": "Per-request results and measurement methods",
+    "charactersUnit": "chars/s",
+    "metrics": {
+      "firstText": "Median first text",
+      "complete": "Median completion",
+      "generation": "Median generation rate",
+      "throughput": "Median end-to-end throughput",
+      "characters": "Median text delivery rate",
+      "success": "Valid completion rate",
+      "slowest": "Slowest reply",
+      "p95": "Completion P95"
+    },
+    "columns": {
+      "attempt": "Attempt",
+      "status": "Result",
+      "firstText": "First text",
+      "complete": "Complete reply",
+      "generation": "Generation rate",
+      "output": "Output tokens",
+      "cache": "Cached tokens"
+    },
+    "description": "Run the same fixed output task with the full client request template, making {{count}} serial attempts per model with {{concurrency}} models at once. Measure first text, generation rate, completion time and valid completion rate. Failed requests also count as attempts.",
+    "comparisonHint": "Concurrency defaults to 1 to reduce interference; up to 10 models are available for concurrent tests. The task repeats one English sentence on 32 lines, without tools. Compare the same model, attempt count and concurrency, and check reported cache hits. The first attempt is not guaranteed to have a cold cache.",
+    "metricHint": "First text means the first visible text, excluding headers, heartbeats and empty events. Generation rate uses upstream-reported output tokens and the observed generation window, including observed reasoning. It is unavailable when usage or the generation window is missing or output arrives in one buffered burst. End-to-end throughput divides output tokens by complete request time, including waiting and reasoning. Summaries show medians of valid samples; P95 requires 20 valid samples. Character delivery rates use actual text and never substitute for token counts.",
+    "cacheHits": "{{hits}} cache hits reported among {{count}} valid replies with cache data.",
+    "phases": {
+      "running": "Testing {{current}}/{{total}}",
+      "completed": "Completed · valid {{completed}}/{{attempted}}",
+      "cancelled": "Cancelled · valid {{completed}}/{{attempted}}",
+      "error": "Incomplete · valid {{completed}}/{{attempted}}"
+    },
+    "errors": {
+      "benchmark_output_mismatch": "The fixed output task was not completed; excluded from performance samples"
+    }
   }
 }

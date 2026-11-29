@@ -1795,7 +1795,7 @@ pub fn run() {
             commands::exit_proxy_apps_in_mode,
             commands::get_proxy_status,
             commands::get_model_keep_alive_status,
-            commands::start_model_latency_probe,
+            commands::start_model_performance_probe,
             commands::fetch_model_probe_models,
             commands::start_model_fingerprint_probe,
             commands::cancel_model_latency_probe,

@@ -18,7 +18,7 @@ import {
   MoreHorizontal,
   Plus,
   Search,
-  Timer,
+  ScanLine,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Provider, VisibleApps } from "@/types";
@@ -1586,7 +1586,7 @@ function App() {
                 size="regular"
                 onClick={() => setModelLatencyOpen(true)}
               >
-                <Timer className="h-4 w-4" />
+                <ScanLine className="h-4 w-4" />
                 {t("modelLatencyBatch.title")}
               </Button>
             )}

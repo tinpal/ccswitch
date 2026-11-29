@@ -5,6 +5,27 @@ import type {
   ModelTraceResult,
 } from "@/lib/modelTrace/types";
 
+export interface ModelProbeMetrics {
+  elapsedMs: number;
+  firstTextMs: number | null;
+  generationTokensPerSecond: number | null;
+  endToEndTokensPerSecond: number | null;
+  charactersPerSecond: number | null;
+  outputTokens: number | null;
+  outputCharacters: number;
+  cacheReadTokens: number | null;
+  streaming: boolean;
+}
+
+export interface ModelProbeSample {
+  attempt: number;
+  success: boolean;
+  elapsedMs: number | null;
+  httpStatus: number | null;
+  error: string | null;
+  metrics: ModelProbeMetrics | null;
+}
+
 export interface ModelLatencyProbeProgress {
   phase: "running" | "completed" | "cancelled" | "error";
   currentRequest: number;
@@ -12,6 +33,7 @@ export interface ModelLatencyProbeProgress {
   totalRequests: number;
   totalLatencyMs: number;
   requestLatenciesMs: number[];
+  samples: ModelProbeSample[];
   error: string | null;
   httpStatus: number | null;
   outputs?: ModelTraceOutput[];

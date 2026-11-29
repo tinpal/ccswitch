@@ -25,7 +25,6 @@ export const proxyApi = {
     model: string,
     timeoutSeconds: number,
     challenges: ModelTraceChallenge[],
-    keepClientIdentity: boolean,
     onProgress: (progress: ModelLatencyProbeProgress) => void,
   ): Promise<string> {
     const channel = new Channel<ModelLatencyProbeProgress>();
@@ -36,25 +35,26 @@ export const proxyApi = {
       model,
       timeoutSeconds,
       challenges,
-      keepClientIdentity,
       onProgress: channel,
     });
   },
 
-  async startModelLatencyProbe(
+  async startModelPerformanceProbe(
     appType: "claude" | "codex",
     provider: Provider,
     model: string,
     timeoutSeconds: number,
+    requestCount: number,
     onProgress: (progress: ModelLatencyProbeProgress) => void,
   ): Promise<string> {
     const channel = new Channel<ModelLatencyProbeProgress>();
     channel.onmessage = onProgress;
-    return invoke("start_model_latency_probe", {
+    return invoke("start_model_performance_probe", {
       appType,
       provider,
       model,
       timeoutSeconds,
+      requestCount,
       onProgress: channel,
     });
   },

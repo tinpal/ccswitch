@@ -1,6 +1,6 @@
 //! ModelTrace challenge transport. Fingerprints are calculated in a local worker.
 
-use super::{latency, probe, TaskSpec};
+use super::{latency, measurements::ProbeSample, probe, TaskSpec};
 use crate::{
     app_config::AppType,
     provider::{ModelKeepAliveConfig, Provider},
@@ -53,6 +53,7 @@ pub struct FingerprintProgress {
     /// Sum of valid sample request durations; concurrent samples remain additive.
     pub total_latency_ms: f64,
     pub request_latencies_ms: Vec<f64>,
+    pub samples: Vec<ProbeSample>,
     pub error: Option<&'static str>,
     pub http_status: Option<u16>,
     pub outputs: Vec<FingerprintOutput>,
@@ -90,7 +91,6 @@ pub fn start(
     model: String,
     timeout_seconds: u32,
     challenges: Vec<Challenge>,
-    keep_client_identity: bool,
     on_progress: impl Fn(FingerprintProgress) -> bool + Send + 'static,
 ) -> Result<String, String> {
     let model = model.trim().to_string();
@@ -129,7 +129,7 @@ pub fn start(
                 model: model.clone(),
                 config: ModelKeepAliveConfig {
                     timeout_seconds,
-                    use_minimal_prompt: true,
+                    use_minimal_prompt: false,
                     ..Default::default()
                 },
                 pause_reason: None,
@@ -143,6 +143,7 @@ pub fn start(
             total_requests: TARGET,
             total_latency_ms: 0.0,
             request_latencies_ms: Vec::new(),
+            samples: Vec::new(),
             error: None,
             http_status: None,
             outputs: Vec::new(),
@@ -187,17 +188,16 @@ pub fn start(
                             &provider,
                             &model,
                             timeout_seconds,
-                            true,
+                            false,
                             &status,
                             &response_meta,
                             Some(&timing),
                             Some(&challenge.prompt),
-                            keep_client_identity,
                         ),
                     )
                     .await
                     .unwrap_or_else(|_| Err(probe::ProbeError::new("timeout", None)));
-                    let elapsed_ms = timing.elapsed_ms().unwrap_or(0.0);
+                    let elapsed_ms = timing.elapsed_ms();
                     let elapsed = timing
                         .elapsed()
                         .unwrap_or_else(|| attempt_started.elapsed());
@@ -242,23 +242,46 @@ pub fn start(
             };
             progress.attempted_requests += 1;
             match result {
-                Ok((http_status, text))
-                    if parsed_count(&text)
+                Ok(response)
+                    if parsed_count(&response.text)
                         >= (80usize).max((expected_count as usize * 55).div_ceil(100)) =>
                 {
+                    let elapsed = response.metrics.elapsed_ms;
+                    progress.samples.push(ProbeSample::reply(
+                        index + 1,
+                        response.status,
+                        response.metrics,
+                        None,
+                    ));
                     progress.outputs.push(FingerprintOutput {
-                        text,
+                        text: response.text,
                         expected_count,
                     });
                     progress.completed_requests = progress.outputs.len();
                     progress.total_latency_ms += elapsed;
                     progress.request_latencies_ms.push(elapsed);
-                    progress.http_status = Some(http_status);
+                    progress.http_status = Some(response.status);
                 }
                 other => {
                     let (code, http_status) = match other {
-                        Ok((status, _)) => ("insufficient_numbers", Some(status)),
-                        Err(error) => (error.code, error.http_status),
+                        Ok(response) => {
+                            progress.samples.push(ProbeSample::reply(
+                                index + 1,
+                                response.status,
+                                response.metrics,
+                                Some("insufficient_numbers"),
+                            ));
+                            ("insufficient_numbers", Some(response.status))
+                        }
+                        Err(error) => {
+                            progress.samples.push(ProbeSample::failure(
+                                index + 1,
+                                error.http_status,
+                                error.code,
+                                elapsed,
+                            ));
+                            (error.code, error.http_status)
+                        }
                     };
                     progress.attempt_errors.push(AttemptError {
                         attempt: index + 1,

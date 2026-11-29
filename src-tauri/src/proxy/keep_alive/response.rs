@@ -16,6 +16,12 @@ use tokio_util::io::StreamReader;
 
 const MAX_PROBE_BODY_BYTES: usize = 2 * 1024 * 1024;
 
+pub(super) struct ProbeResponse {
+    pub status: u16,
+    pub text: String,
+    pub metrics: super::measurements::ProbeMetrics,
+}
+
 pub(super) struct ProbeError {
     pub code: &'static str,
     pub http_status: Option<u16>,
@@ -51,8 +57,8 @@ pub(super) async fn read_complete_response<S>(
     encoding: Option<String>,
     is_sse: bool,
     stream: S,
-    collect_text: bool,
-) -> Result<(u16, String), ProbeError>
+    timing: Option<&super::latency::ProbeRequestTiming>,
+) -> Result<ProbeResponse, ProbeError>
 where
     S: Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static,
 {
@@ -96,6 +102,8 @@ where
     let mut bytes = Vec::new();
     let mut buffer = [0u8; 8192];
     let mut processed = 0;
+    let mut observed_sse = is_sse;
+    let mut measurements = super::measurements::Collector::default();
     loop {
         let length = reader.read(&mut buffer).await.map_err(|_| {
             ProbeError::new(
@@ -131,10 +139,13 @@ where
             || text.trim_start().starts_with("event:")
             || text.trim_start().starts_with(':')
         {
+            observed_sse = true;
             let mut blocks = SseBlocks::new(&text[processed..]);
             let mut terminal = false;
+            let elapsed_ms = timing.and_then(|timing| timing.elapsed_ms());
             for block in blocks.by_ref() {
-                terminal |= terminal_sse_block(block);
+                measurements.observe_sse(block, elapsed_ms);
+                terminal |= terminal_sse_block(block, timing.is_some());
             }
             processed = text.len() - blocks.remainder().len();
             if terminal {
@@ -143,14 +154,17 @@ where
                 })?;
                 // Match native clients: the protocol completion event ends the
                 // request even when the HTTP connection remains open afterward.
-                return Ok((
+                let output = completion_text(&text[..processed], true);
+                let metrics = measurements.finish(
+                    &output,
+                    timing.and_then(|timing| timing.elapsed_ms()).unwrap_or(0.0),
+                    true,
+                );
+                return Ok(ProbeResponse {
                     status,
-                    if collect_text {
-                        completion_text(&text[..processed], true)
-                    } else {
-                        String::new()
-                    },
-                ));
+                    text: output,
+                    metrics,
+                });
             }
         }
     }
@@ -191,31 +205,36 @@ where
         || text.trim_start().starts_with("event:")
         || text.trim_start().starts_with(':')
     {
+        observed_sse = true;
         validate_sse(text).map_err(|code| ProbeError::new(code, Some(status)).with_body(text))?;
+        // Observe only the final unterminated event; completed events above have
+        // already been timed at their actual read, not at end of response.
+        measurements.observe_sse(
+            &text[processed..],
+            timing.and_then(|timing| timing.elapsed_ms()),
+        );
     } else {
         let value: Value = serde_json::from_str(text)
             .map_err(|_| ProbeError::new("invalid_response_json", Some(status)).with_body(text))?;
         if !valid_json_completion(&value) {
             return Err(ProbeError::new("incomplete_response", Some(status)).with_body(text));
         }
+        measurements.observe_usage(&value);
     }
-    Ok((
+    let output = completion_text(text, observed_sse);
+    let metrics = measurements.finish(
+        &output,
+        timing.and_then(|timing| timing.elapsed_ms()).unwrap_or(0.0),
+        observed_sse,
+    );
+    Ok(ProbeResponse {
         status,
-        if collect_text {
-            completion_text(
-                text,
-                is_sse
-                    || text.trim_start().starts_with("data:")
-                    || text.trim_start().starts_with("event:")
-                    || text.trim_start().starts_with(':'),
-            )
-        } else {
-            String::new()
-        },
-    ))
+        text: output,
+        metrics,
+    })
 }
 
-fn text_content(value: &Value) -> String {
+pub(super) fn text_content(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         Value::Array(items) => items.iter().map(text_content).collect::<Vec<_>>().join(""),
@@ -230,7 +249,7 @@ fn text_content(value: &Value) -> String {
     }
 }
 
-fn json_completion_text(value: &Value) -> String {
+pub(super) fn json_completion_text(value: &Value) -> String {
     if let Some(output) = value.get("output") {
         let text = text_content(output);
         if !text.is_empty() {
@@ -318,7 +337,7 @@ fn completion_text(text: &str, is_sse: bool) -> String {
     output
 }
 
-fn terminal_sse_block(block: &str) -> bool {
+fn terminal_sse_block(block: &str, collect_usage: bool) -> bool {
     let mut event = "";
     let mut data = String::new();
     for line in block.lines() {
@@ -343,6 +362,9 @@ fn terminal_sse_block(block: &str) -> bool {
     ) {
         return true;
     }
+    if data.trim() == "[DONE]" {
+        return true;
+    }
     let Ok(value) = serde_json::from_str::<Value>(&data) else {
         return false;
     };
@@ -355,17 +377,19 @@ fn terminal_sse_block(block: &str) -> bool {
                 | "response.incomplete"
                 | "response.cancelled"
                 | "error"
-        )
-    ) || value
-        .get("choices")
-        .and_then(Value::as_array)
-        .is_some_and(|choices| {
-            choices.iter().any(|choice| {
-                choice
-                    .get("finish_reason")
-                    .is_some_and(|value| !value.is_null())
-            })
-        })
+        ) // Chat Completions can report usage after finish_reason. Manual checks wait
+          // for [DONE] or EOF to retain that usage instead of inventing a token count.
+    ) || (!collect_usage
+        && value
+            .get("choices")
+            .and_then(Value::as_array)
+            .is_some_and(|choices| {
+                choices.iter().any(|choice| {
+                    choice
+                        .get("finish_reason")
+                        .is_some_and(|value| !value.is_null())
+                })
+            }))
         || value
             .get("candidates")
             .and_then(Value::as_array)

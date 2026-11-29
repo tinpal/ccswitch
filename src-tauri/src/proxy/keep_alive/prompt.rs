@@ -9,54 +9,95 @@ pub(in crate::proxy) fn minimize_prompt(body: &mut Value) {
     replace_prompt(body, PROMPT);
 }
 
-/// ModelTrace uses an independent challenge without conversation/system context.
-/// Retain native transport headers, but remove body-level client instructions
-/// and sampling overrides so the measurement uses the upstream defaults.
-pub(in crate::proxy) fn fingerprint_prompt(body: &mut Value, text: &str, keep_identity: bool) {
-    replace_prompt(body, text);
+/// Replace the standalone template's user prompt without minimizing the native
+/// request. Keep system/developer messages, tool definitions, content attributes,
+/// client identity and sampling settings, including after protocol conversion.
+pub(in crate::proxy) fn test_prompt(body: &mut Value, text: &str) {
     let Some(object) = body.as_object_mut() else {
         return;
     };
-    let responses = object.contains_key("input");
-    let gemini = object.contains_key("contents");
-    let anthropic = object.contains_key("system") || object.contains_key("max_tokens");
-    for field in [
-        "reasoning",
-        "reasoning_effort",
-        "reasoning_budget",
-        "thinking",
-        "effort",
-        "temperature",
-        "top_p",
-        "top_k",
-        "presence_penalty",
-        "frequency_penalty",
-        "seed",
-        "stop",
-        "stop_sequences",
-        "max_output_tokens",
-        "max_completion_tokens",
-        "max_tokens",
-        "output_config",
-    ] {
-        object.remove(field);
-    }
-    if !keep_identity {
-        for field in ["system", "systemInstruction", "system_instruction"] {
-            object.remove(field);
+    if let Some(input) = object.get_mut("input") {
+        match input {
+            Value::Array(messages) => {
+                replace_user_text(messages, "content", Some("input_text"), text);
+            }
+            _ => *input = json!(text),
         }
-        if let Some(messages) = object.get_mut("messages").and_then(Value::as_array_mut) {
-            messages.retain(|message| message.get("role").and_then(Value::as_str) == Some("user"));
-        }
-    }
-    if responses && !keep_identity {
-        object.insert("instructions".into(), json!(""));
-    } else if gemini {
-        object.insert("generationConfig".into(), json!({"maxOutputTokens": 4096}));
+    } else if let Some(contents) = object.get_mut("contents").and_then(Value::as_array_mut) {
+        replace_user_text(contents, "parts", None, text);
     } else {
-        if anthropic {
-            object.insert("max_tokens".into(), json!(4096));
+        let messages = object.entry("messages").or_insert_with(|| json!([]));
+        if let Some(messages) = messages.as_array_mut() {
+            replace_user_text(messages, "content", Some("text"), text);
         }
+    }
+    // The fixed fallback's short OK-response cap is too small for the numeric
+    // challenge. Raise existing small limits only; preserve native larger limits
+    // and do not introduce unsupported fields on official Responses endpoints.
+    for field in ["max_tokens", "max_output_tokens", "max_completion_tokens"] {
+        ensure_fingerprint_capacity(object.get_mut(field));
+    }
+    if let Some(config) = object.get_mut("generationConfig") {
+        ensure_fingerprint_capacity(config.get_mut("maxOutputTokens"));
+    }
+}
+
+fn ensure_fingerprint_capacity(limit: Option<&mut Value>) {
+    if let Some(limit) = limit {
+        if limit.as_u64().is_some_and(|value| value < 4096) {
+            *limit = json!(4096);
+        }
+    }
+}
+
+fn replace_user_text(
+    messages: &mut Vec<Value>,
+    content_field: &str,
+    text_type: Option<&str>,
+    text: &str,
+) {
+    let mut block = json!({"text": text});
+    if let Some(text_type) = text_type {
+        block["type"] = json!(text_type);
+    }
+    let Some(message) = messages
+        .iter_mut()
+        .rev()
+        .find(|message| message.get("role").and_then(Value::as_str) == Some("user"))
+        .and_then(Value::as_object_mut)
+    else {
+        let mut message = json!({"role": "user"});
+        message[content_field] = json!([block]);
+        messages.push(message);
+        return;
+    };
+    let content = message.entry(content_field).or_insert_with(|| json!([]));
+    match content {
+        Value::String(value) => *value = text.into(),
+        Value::Array(parts) => {
+            let is_text = |part: &Value| {
+                part.get("text").is_some_and(Value::is_string)
+                    && matches!(
+                        part.get("type").and_then(Value::as_str),
+                        None | Some("text" | "input_text")
+                    )
+            };
+            let index = parts
+                .iter()
+                .rposition(|part| {
+                    is_text(part)
+                        && part["text"]
+                            .as_str()
+                            .is_some_and(|value| value.trim() == PROMPT)
+                })
+                .or_else(|| parts.iter().rposition(is_text));
+            if let Some(index) = index {
+                parts[index]["text"] = json!(text);
+            } else {
+                parts.push(block);
+            }
+        }
+        _ => *content = json!([block]),
     }
 }
 

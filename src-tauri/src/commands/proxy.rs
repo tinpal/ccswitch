@@ -228,18 +228,19 @@ pub async fn get_model_keep_alive_status(
 
 /// Explicit UI action only; the draft is used without saving any configuration.
 #[tauri::command]
-pub async fn start_model_latency_probe(
+pub async fn start_model_performance_probe(
     state: tauri::State<'_, AppState>,
     app_type: String,
     provider: crate::provider::Provider,
     model: String,
     timeout_seconds: u32,
+    request_count: u8,
     on_progress: tauri::ipc::Channel<crate::proxy::keep_alive::latency::ModelLatencyProbeProgress>,
 ) -> Result<String, String> {
     let app = AppType::from_str(&app_type).map_err(|_| "unsupported_app".to_string())?;
     crate::proxy::keep_alive::latency::start(
         state.proxy_service.model_probe_state().await,
-        app, provider, model, timeout_seconds,
+        app, provider, model, timeout_seconds, request_count,
         move |progress| on_progress.send(progress).is_ok(),
     )
 }
@@ -271,13 +272,12 @@ pub async fn start_model_fingerprint_probe(
     model: String,
     timeout_seconds: u32,
     challenges: Vec<crate::proxy::keep_alive::fingerprint::Challenge>,
-    keep_client_identity: bool,
     on_progress: tauri::ipc::Channel<crate::proxy::keep_alive::fingerprint::FingerprintProgress>,
 ) -> Result<String, String> {
     let app = AppType::from_str(&app_type).map_err(|_| "unsupported_app".to_string())?;
     crate::proxy::keep_alive::fingerprint::start(
         state.proxy_service.model_probe_state().await,
-        app, provider, model, timeout_seconds, challenges, keep_client_identity,
+        app, provider, model, timeout_seconds, challenges,
         move |progress| on_progress.send(progress).is_ok(),
     )
 }

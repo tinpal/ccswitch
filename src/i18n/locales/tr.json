@@ -5621,10 +5621,8 @@
   "modelFingerprint": {
     "label": "Model parmak izi",
     "mode": "Ölçüm türü",
-    "description": "Sağlayıcı ayarlarıyla 3 geçerli yanıt toplar; hatalar en fazla 6 denemeye kadar yinelenir. ModelTrace analizi yerel yapılır. Aynı anda en fazla {{concurrency}} model ve {{concurrency}} istek çalışır. Paneli kapatmak tamamlanmamış ölçümleri iptal eder.",
+    "description": "Sağlayıcı ayarları ve tam istemci istek şablonu kullanılır; yalnızca parmak izi test mesajı değiştirilir. En fazla 6 denemede 3 geçerli yanıt toplanır ve ModelTrace yerel olarak çalıştırılır. Aynı anda en fazla {{concurrency}} model ve {{concurrency}} parmak izi isteği çalışır. Panel kapatıldığında tamamlanmamış ölçümler iptal edilir.",
     "bankModels": "{{count}} aday model",
-    "keepIdentity": "Yalnızca istemci kabul eden ağ geçidi uyumu",
-    "keepIdentityHint": "Kısa Codex / Claude kimlik istemini korur. Normal API’lerde kapatılması önerilir. Resmi Claude oturumu gerekli istemci kimliğini otomatik korur.",
     "analyzing": "Yerel analiz yapılıyor…",
     "rejected": "Eşleşmedi (ilişkilendirme reddedildi)",
     "start": "Parmak izi testini başlat",
@@ -5660,8 +5658,8 @@
     "latencyHint": "Her geçerli yanıt için isteğin gönderilmesinden yanıtın tamamen alınmasına kadar geçen süre toplanır. İstekler paralel olabilir; şablon hazırlığı ve yerel hesaplama dahil değildir."
   },
   "modelLatencyBatch": {
-    "title": "Toplu ölçüm",
-    "description": "Farklı sağlayıcılardan kayıtlı bağlantı ayarlarıyla modeller ekleyin. Her model art arda 5 istek gönderir ve toplam süreyi gösterir. Aynı anda en fazla {{concurrency}} model ölçülür. Panel kapatıldığında tamamlanmamış ölçümler iptal edilir.",
+    "title": "Model kontrolü",
+    "description": "Tam istemci istek şablonuyla aynı sabit çıktı görevi yürütülür: model başına {{count}} sıralı deneme, aynı anda {{concurrency}} model. İlk metin, üretim hızı, tamamlanma süresi ve geçerli yanıt oranı ölçülür. Başarısız istekler de deneme sayısına dahildir.",
     "provider": "Sağlayıcı",
     "search": "Model listesinde ara",
     "chooseModels": "Modelleri seçin, daha fazlası için sağlayıcıyı değiştirin",
@@ -5686,10 +5684,10 @@
     "fetchFailed": "Modeller getirilemedi"
   },
   "modelLatencyProbe": {
-    "label": "Gecikmeyi ölç",
+    "label": "Performans testi",
     "cancel": "İptal et",
     "cancelling": "İptal ediliyor…",
-    "hint": "Geçerli form ayarları ve kısa istem şablonuyla (Reply only OK.) art arda 5 istek gönderir. Toplam gecikme, her isteğin gönderilmesinden yanıtın tamamen alınmasına kadar geçen sürelerin toplamıdır; şablon hazırlama süresi dahil değildir. Hata durumunda durur; istediğiniz zaman iptal edebilirsiniz.",
+    "hint": "Etkileşimi azaltmak için eşzamanlılık varsayılan olarak 1’dir; paralel testlerde en fazla 10 seçilebilir. Görev, araç kullanmadan aynı İngilizce cümleyi 32 satırda tekrarlar. Aynı modeli, deneme sayısını ve eşzamanlılığı karşılaştırın; önbellek isabetlerini de dikkate alın. İlk deneme de önbellek kullanabilir.",
     "running": "Ölçülüyor {{current}}/5",
     "total": "5 istek: {{time}}",
     "partial": "Toplam {{time}}",
@@ -5853,5 +5851,46 @@
     "maxIntervalSeconds": "En uzun bekleme (saniye)",
     "exponentialHint": "Ardışık hatalarda bekleme üst sınırı ikiye katlanır (1×, 2×, 4×, 8×…) ve en uzun beklemede durur. Her paralel istek sıfır ile kendi geçerli üst sınırı arasında rastgele bekler. Başarı geri çekilmeyi sıfırlar; başarılı bağlantı sürdürme aralığı ayarlandığı gibi kalır.",
     "invalid": "Her iki aralık 1–86400 saniye arasında tam sayı olmalı ve en uzun bekleme ilk aralıktan küçük olmamalıdır."
+  },
+  "modelPerformance": {
+    "label": "Performans testi",
+    "start": "Performans testini başlat",
+    "requestCount": "Deneme sayısı",
+    "concurrency": "Eşzamanlı modeller",
+    "successful": "Başarılı",
+    "measurementDetails": "İstek sonuçları ve ölçüm yöntemi",
+    "charactersUnit": "karakter/sn",
+    "metrics": {
+      "firstText": "İlk metin medyanı",
+      "complete": "Tamamlanma medyanı",
+      "generation": "Üretim hızı medyanı",
+      "throughput": "Uçtan uca hız medyanı",
+      "characters": "Metin aktarım hızı medyanı",
+      "success": "Geçerli yanıt oranı",
+      "slowest": "En yavaş yanıt",
+      "p95": "Tamamlanma P95"
+    },
+    "columns": {
+      "attempt": "Deneme",
+      "status": "Sonuç",
+      "firstText": "İlk metin",
+      "complete": "Tam yanıt",
+      "generation": "Üretim hızı",
+      "output": "Çıktı tokenları",
+      "cache": "Önbellek tokenları"
+    },
+    "description": "Tam istemci istek şablonuyla aynı sabit çıktı görevi yürütülür: model başına {{count}} sıralı deneme, aynı anda {{concurrency}} model. İlk metin, üretim hızı, tamamlanma süresi ve geçerli yanıt oranı ölçülür. Başarısız istekler de deneme sayısına dahildir.",
+    "comparisonHint": "Etkileşimi azaltmak için eşzamanlılık varsayılan olarak 1’dir; paralel testlerde en fazla 10 seçilebilir. Görev, araç kullanmadan aynı İngilizce cümleyi 32 satırda tekrarlar. Aynı modeli, deneme sayısını ve eşzamanlılığı karşılaştırın; önbellek isabetlerini de dikkate alın. İlk deneme de önbellek kullanabilir.",
+    "metricHint": "İlk metin, başlıklar, bağlantı sinyalleri ve boş olaylar hariç ilk görünen yazıdır. Üretim hızı, sunucunun bildirdiği çıktı tokenlarını ve gözlenen akıl yürütme dahil üretim aralığını kullanır. Kullanım veya üretim aralığı yoksa ya da çıktı tek seferde tamponlanarak gelirse tahmin yapılmaz. Uçtan uca hız, bekleme ve akıl yürütme dahil toplam istek süresine bölünen çıktı tokenlarıdır. Özetler geçerli örneklerin medyanıdır; P95 için 20 geçerli örnek gerekir. Karakter hızı gerçek metni kullanır ve token sayısının yerine geçmez.",
+    "cacheHits": "Önbellek verisi olan {{count}} geçerli yanıtta {{hits}} isabet bildirildi.",
+    "phases": {
+      "running": "Test ediliyor {{current}}/{{total}}",
+      "completed": "Tamamlandı · geçerli {{completed}}/{{attempted}}",
+      "cancelled": "İptal edildi · geçerli {{completed}}/{{attempted}}",
+      "error": "Tamamlanmadı · geçerli {{completed}}/{{attempted}}"
+    },
+    "errors": {
+      "benchmark_output_mismatch": "Sabit çıktı görevi tamamlanmadı; performans örneklerine dahil edilmedi"
+    }
   }
 }

@@ -35,6 +35,7 @@ import {
 } from "@/hooks/useModelLatencyBatch";
 import provenance from "@/lib/modelTrace/vendor/provenance.json";
 import { ModelFingerprintDetails } from "./ModelFingerprintDetails";
+import { ModelProbeMetrics } from "./ModelProbeMetrics";
 import { modelKeepAliveConfig } from "@/lib/modelKeepAlive";
 import { cn } from "@/lib/utils";
 import { proxyApi } from "@/lib/api/proxy";
@@ -93,7 +94,7 @@ export function ModelLatencyProbeDialog({
   appType,
   providers,
   onClose,
-  initialMode = "latency",
+  initialMode = "fingerprint",
   initialModels = [],
 }: Props) {
   const { t } = useTranslation();
@@ -118,7 +119,8 @@ export function ModelLatencyProbeDialog({
     })),
   );
   const [mode, setMode] = useState<ModelProbeMode>(initialMode);
-  const [keepClientIdentity, setKeepClientIdentity] = useState(false);
+  const [performanceRequests, setPerformanceRequests] = useState(5);
+  const [performanceConcurrency, setPerformanceConcurrency] = useState(1);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [remoteModels, setRemoteModels] = useState<
     Record<string, ModelOption[]>
@@ -210,16 +212,20 @@ export function ModelLatencyProbeDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-w-4xl">
+      <DialogContent className="max-w-5xl">
         <DialogHeader>
           <DialogTitle>{t("modelLatencyBatch.title")}</DialogTitle>
           <DialogDescription>
             {t(
               mode === "fingerprint"
                 ? "modelFingerprint.description"
-                : "modelLatencyBatch.description",
+                : "modelPerformance.description",
               {
-                concurrency: MAX_CONCURRENT_MODEL_PROBES,
+                concurrency:
+                  mode === "fingerprint"
+                    ? MAX_CONCURRENT_MODEL_PROBES
+                    : performanceConcurrency,
+                count: performanceRequests,
               },
             )}
           </DialogDescription>
@@ -242,11 +248,11 @@ export function ModelLatencyProbeDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="latency">
-                  {t("modelLatencyProbe.label")}
-                </SelectItem>
                 <SelectItem value="fingerprint">
                   {t("modelFingerprint.label")}
+                </SelectItem>
+                <SelectItem value="performance">
+                  {t("modelPerformance.label")}
                 </SelectItem>
               </SelectContent>
             </Select>
@@ -258,23 +264,65 @@ export function ModelLatencyProbeDialog({
                 })}
               </span>
             )}
+            {mode === "performance" && (
+              <>
+                <label className="flex items-center gap-2 text-sm">
+                  {t("modelPerformance.requestCount")}
+                  <Select
+                    value={String(performanceRequests)}
+                    disabled={batch.running}
+                    onValueChange={(value) => {
+                      batch.reset();
+                      setPerformanceRequests(Number(value));
+                    }}
+                  >
+                    <SelectTrigger
+                      className="w-20"
+                      aria-label={t("modelPerformance.requestCount")}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[5, 10, 20].map((count) => (
+                        <SelectItem key={count} value={String(count)}>
+                          {count}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  {t("modelPerformance.concurrency")}
+                  <Select
+                    value={String(performanceConcurrency)}
+                    disabled={batch.running}
+                    onValueChange={(value) => {
+                      batch.reset();
+                      setPerformanceConcurrency(Number(value));
+                    }}
+                  >
+                    <SelectTrigger
+                      className="w-20"
+                      aria-label={t("modelPerformance.concurrency")}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[1, 3, 5, 10].map((count) => (
+                        <SelectItem key={count} value={String(count)}>
+                          {count}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+              </>
+            )}
           </div>
-          {mode === "fingerprint" && (
-            <label className="flex items-start gap-2 text-sm">
-              <Checkbox
-                checked={keepClientIdentity}
-                disabled={batch.running}
-                onCheckedChange={(checked) =>
-                  setKeepClientIdentity(checked === true)
-                }
-              />
-              <span>
-                {t("modelFingerprint.keepIdentity")}
-                <span className="block text-xs text-fg-2">
-                  {t("modelFingerprint.keepIdentityHint")}
-                </span>
-              </span>
-            </label>
+          {mode === "performance" && (
+            <p className="text-xs text-fg-2">
+              {t("modelPerformance.comparisonHint")}
+            </p>
           )}
           <div className="space-y-3 rounded-lg border border-border p-3">
             <div className="grid gap-2 sm:grid-cols-2">
@@ -498,26 +546,32 @@ export function ModelLatencyProbeDialog({
                           : result.phase === "queued"
                             ? t("modelLatencyBatch.queued")
                             : result.phase === "running"
-                              ? t("modelLatencyProbe.running", {
+                              ? t("modelPerformance.phases.running", {
                                   current: result.currentRequest,
+                                  total: result.totalRequests,
                                 })
-                              : result.phase === "completed"
-                                ? t("modelLatencyProbe.total", { time })
-                                : t(
-                                    `modelLatencyProbe.${result.phase}${result.completedRequests === 0 ? "WithoutSamples" : ""}`,
-                                    {
-                                      completed: result.completedRequests,
-                                      time,
-                                    },
-                                  );
+                              : t(`modelPerformance.phases.${result.phase}`, {
+                                  completed: result.completedRequests,
+                                  attempted: result.samples.length,
+                                  total: result.totalRequests,
+                                });
                     const error = result?.error
-                      ? t(`modelFingerprint.errors.${result.error}`, {
+                      ? t(`modelPerformance.errors.${result.error}`, {
                           defaultValue: t(
-                            `modelLatencyProbe.errors.${result.error}`,
+                            `modelFingerprint.errors.${result.error}`,
                             {
                               defaultValue: t(
-                                `modelKeepAlive.errors.${result.error}`,
-                                { defaultValue: t("modelLatencyProbe.failed") },
+                                `modelLatencyProbe.errors.${result.error}`,
+                                {
+                                  defaultValue: t(
+                                    `modelKeepAlive.errors.${result.error}`,
+                                    {
+                                      defaultValue: t(
+                                        "modelLatencyProbe.failed",
+                                      ),
+                                    },
+                                  ),
+                                },
                               ),
                             },
                           ),
@@ -602,13 +656,15 @@ export function ModelLatencyProbeDialog({
                               </Button>
                             </div>
                           )}
-                          {mode === "latency" &&
-                            busy &&
+                          {mode === "performance" &&
                             (result?.completedRequests ?? 0) > 0 && (
                               <p className="text-xs text-fg-2">
                                 {t("modelLatencyProbe.partial", { time })}
                               </p>
                             )}
+                          {result && (
+                            <ModelProbeMetrics samples={result.samples} />
+                          )}
                           {error && (
                             <p className="text-xs">
                               {error}
@@ -723,7 +779,10 @@ export function ModelLatencyProbeDialog({
                       .timeoutSeconds,
                   })),
                   mode,
-                  keepClientIdentity,
+                  {
+                    requestCount: performanceRequests,
+                    concurrency: performanceConcurrency,
+                  },
                 )
               }
             >
@@ -735,7 +794,7 @@ export function ModelLatencyProbeDialog({
               {t(
                 mode === "fingerprint"
                   ? "modelFingerprint.start"
-                  : "modelLatencyBatch.start",
+                  : "modelPerformance.start",
               )}
             </Button>
           )}

@@ -73,10 +73,9 @@ pub(super) async fn request(
         response_meta,
         timing,
         None,
-        false,
     )
     .await
-    .map(|(status, _)| status)
+    .map(|response| response.status)
 }
 
 pub(super) async fn request_with_prompt(
@@ -89,9 +88,10 @@ pub(super) async fn request_with_prompt(
     status: &SharedStatus,
     response_meta: &crate::proxy::upstream_errors::UpstreamResponseMeta,
     timing: Option<&super::latency::ProbeRequestTiming>,
-    fingerprint: Option<&str>,
-    fingerprint_keep_identity: bool,
-) -> Result<(u16, String), ProbeError> {
+    test_prompt: Option<&str>,
+) -> Result<super::response::ProbeResponse, ProbeError> {
+    // Manual test prompts always use the complete native/fixed template.
+    let use_minimal_prompt = use_minimal_prompt && test_prompt.is_none();
     let request_model = if matches!(app, AppType::Claude) {
         crate::mode::stack::claude_models("", provider)
             .into_iter()
@@ -115,7 +115,6 @@ pub(super) async fn request_with_prompt(
     let claude_login = login
         .as_ref()
         .is_some_and(|login| login.kind == super::auth::LoginKind::Claude);
-    let fingerprint_keep_identity = fingerprint_keep_identity || claude_login;
     let bearer = claude_login
         || provider
             .settings_config
@@ -132,8 +131,8 @@ pub(super) async fn request_with_prompt(
         .await;
     update(status, |s| s.reason = None);
     let mut native = native.map_err(|code| ProbeError::new(code, None))?;
-    if let Some(prompt) = fingerprint {
-        super::prompt::fingerprint_prompt(&mut native.body, prompt, fingerprint_keep_identity);
+    if let Some(prompt) = test_prompt {
+        super::prompt::test_prompt(&mut native.body, prompt);
     }
     update(status, |s| {
         s.client_user_agent = native
@@ -194,8 +193,7 @@ pub(super) async fn request_with_prompt(
     }
     extensions.insert(NativeClientRequest {
         use_minimal_prompt,
-        fingerprint_prompt: fingerprint.map(str::to_owned),
-        fingerprint_keep_identity,
+        test_prompt: test_prompt.map(str::to_owned),
     });
     extensions.insert(response_meta.clone());
     if let Some(timing) = timing {
@@ -230,7 +228,7 @@ pub(super) async fn request_with_prompt(
         encoding,
         is_sse,
         response.bytes_stream(),
-        fingerprint.is_some(),
+        timing,
     )
     .await
     .map_err(|error| {

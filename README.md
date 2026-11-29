@@ -10,7 +10,7 @@
 > Updated on 2026-11-28 to the official v4.0.44 release published on 2026-11-27, while preserving the custom features.
 > Foreground conversations pause keep-alive only for the same provider and resolved upstream model.
 > Antigravity defaults persist the native model setting. A dedicated agy launcher loads saved credentials and endpoints in ordinary terminals without affecting Gemini CLI.
-> Added on 2026-11-29: cancellable five-request latency probes, batches across providers with up to 10 concurrent models, local ModelTrace fingerprints, Codex / Claude account login, and authenticated model discovery. See [model probe documentation](docs/model-probes-zh.md).
+> Updated on 2026-11-29: one Model checks entry for local ModelTrace fingerprints and fixed-task performance tests. Both preserve full client request templates and report first visible text, generation rate, end-to-end throughput and reliability. Codex / Claude login and authenticated model discovery are supported. See [model check documentation](docs/model-probes-zh.md).
 > See [定制功能与构建说明](CUSTOMIZATION.md) for configuration, build commands and provenance. The original upstream documentation follows.
 
 <div align="center">

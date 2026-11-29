@@ -564,7 +564,7 @@ fn json_value_non_empty(value: Option<&Value>) -> bool {
 ///   并列触发），避免隐藏推理模型在推理前先发 role 首块时把思考耗时扣除、却在 `completion_tokens`
 ///   中仍计入推理 token 而导致速度虚高（见 #9858）。
 /// - Gemini：仅在 `candidates[*].content.parts[*]` 含非空 `text` 或 `functionCall` 时触发。
-fn sse_data_starts_output(event_name: Option<&str>, data: &str) -> bool {
+pub(crate) fn sse_data_starts_output(event_name: Option<&str>, data: &str) -> bool {
     let data = data.trim();
     if data.is_empty() || data == "[DONE]" {
         return false;

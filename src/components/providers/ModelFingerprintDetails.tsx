@@ -13,6 +13,7 @@ import provenance from "@/lib/modelTrace/vendor/provenance.json";
 import license from "@/lib/modelTrace/vendor/LICENSE.txt?raw";
 import type { ModelTraceResult } from "@/lib/modelTrace/types";
 import type { ModelLatencyProbeProgress } from "@/types/proxy";
+import { ModelProbeMetrics } from "./ModelProbeMetrics";
 
 export function ModelFingerprintDetails({
   result,
@@ -78,6 +79,7 @@ export function ModelFingerprintDetails({
                 })}
               </p>
             ))}
+            <ModelProbeMetrics samples={progress.samples} expanded />
           </div>
           <p className="text-sm text-fg-2">
             {t("modelFingerprint.resultHint")}

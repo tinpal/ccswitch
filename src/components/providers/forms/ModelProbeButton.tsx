@@ -1,8 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Fingerprint } from "lucide-react";
+import { ScanLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { HoverTip } from "@/components/ui/hover-tip";
 import { toast } from "@/lib/toast";
 import type { ModelKeepAliveConfig, Provider } from "@/types";
 
@@ -12,7 +11,7 @@ const ProbeDialog = lazy(() =>
   })),
 );
 
-export function ModelFingerprintProbeButton({
+export function ModelProbeButton({
   appType,
   model,
   keepAlive,
@@ -27,25 +26,24 @@ export function ModelFingerprintProbeButton({
   const [provider, setProvider] = useState<Provider | null>(null);
   return (
     <>
-      <HoverTip content={t("modelFingerprint.label")}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9 shrink-0"
-          disabled={!getProvider || !model.trim()}
-          aria-label={`${model} ${t("modelFingerprint.label")}`}
-          onClick={() => {
-            try {
-              if (getProvider) setProvider(getProvider());
-            } catch {
-              toast.error(t("modelKeepAlive.errors.configuration_error"));
-            }
-          }}
-        >
-          <Fingerprint className="h-4 w-4" />
-        </Button>
-      </HoverTip>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-9 shrink-0 gap-1"
+        disabled={!getProvider || !model.trim()}
+        aria-label={`${model} ${t("modelLatencyBatch.title")}`}
+        onClick={() => {
+          try {
+            if (getProvider) setProvider(getProvider());
+          } catch {
+            toast.error(t("modelKeepAlive.errors.configuration_error"));
+          }
+        }}
+      >
+        <ScanLine className="h-4 w-4" />
+        {t("modelLatencyBatch.title")}
+      </Button>
       {provider && (
         <Suspense fallback={null}>
           <ProbeDialog

@@ -2475,8 +2475,8 @@ impl RequestForwarder {
         let native_client_request = native_template.is_some();
         let minimal_client_request =
             native_template.is_some_and(|request| request.use_minimal_prompt);
-        if let Some(prompt) = native_template.and_then(|request| request.fingerprint_prompt.as_deref()) {
-            super::keep_alive::fingerprint_prompt(&mut filtered_body, prompt, native_template.is_some_and(|request| request.fingerprint_keep_identity));
+        if let Some(prompt) = native_template.and_then(|request| request.test_prompt.as_deref()) {
+            super::keep_alive::test_prompt(&mut filtered_body, prompt);
         } else if minimal_client_request {
             // Minimize again after provider transformations, keeping only a
             // recognized native client identity and the short user prompt.
