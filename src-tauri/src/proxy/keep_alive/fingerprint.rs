@@ -1,6 +1,8 @@
 //! ModelTrace challenge transport. Fingerprints are calculated in a local worker.
 
-use super::{latency, measurements::ProbeSample, probe, TaskSpec};
+use super::{
+    client_templates::RequestSession, latency, measurements::ProbeSample, probe, TaskSpec,
+};
 use crate::{
     app_config::AppType,
     provider::{ModelKeepAliveConfig, Provider},
@@ -120,6 +122,7 @@ pub fn start(
     ));
     tauri::async_runtime::spawn(async move {
         let _batch = guard;
+        let session = RequestSession::default();
         let foreground = state.keep_alive.foreground_request();
         foreground.activate(app.as_str(), &provider.id, &model);
         let status = Arc::new(Mutex::new(
@@ -158,8 +161,16 @@ pub fn start(
                 progress.phase = "cancelled";
                 break;
             }
+            // Give the first valid request a chance to populate the input cache
+            // before collecting the remaining independent samples in parallel.
+            // It counts toward TARGET; no extra warm-up request is sent.
+            let concurrency = if progress.outputs.is_empty() {
+                1
+            } else {
+                TARGET
+            };
             while next < MAX_ATTEMPTS
-                && in_flight.len() < TARGET
+                && in_flight.len() < concurrency
                 && progress.outputs.len() + in_flight.len() < TARGET
             {
                 let index = next;
@@ -172,6 +183,7 @@ pub fn start(
                 let status = status.clone();
                 let error_log = error_log.clone();
                 let log_id = log_id.clone();
+                let session = session.clone();
                 in_flight.push(async move {
                     let permit = REQUEST_SLOTS
                         .acquire()
@@ -193,6 +205,7 @@ pub fn start(
                             &response_meta,
                             Some(&timing),
                             Some(&challenge.prompt),
+                            Some(&session),
                         ),
                     )
                     .await

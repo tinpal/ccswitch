@@ -101,6 +101,9 @@ export function ModelProbeMetrics({
         <p className="mt-2 max-w-2xl whitespace-normal leading-relaxed">
           {t("modelPerformance.metricHint")}
         </p>
+        <p className="mt-1 max-w-2xl whitespace-normal leading-relaxed">
+          {t("modelPerformance.cacheSessionHint")}
+        </p>
         <div className="mt-2 overflow-x-auto rounded border border-border">
           <table className="w-full whitespace-nowrap text-left text-xs">
             <thead className="bg-muted">

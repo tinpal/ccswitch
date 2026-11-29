@@ -9,7 +9,10 @@ use crate::{app_config::AppType, provider::Provider};
 use http::{header, Extensions};
 use serde_json::Value;
 
-use super::{client_templates::ClientKind, update, NativeClientRequest, SharedStatus};
+use super::{
+    client_templates::{ClientKind, RequestSession},
+    update, NativeClientRequest, SharedStatus,
+};
 
 pub(super) struct ProbeError {
     /// Fixed categories only: never surface a raw upstream body, URL or secret.
@@ -73,6 +76,7 @@ pub(super) async fn request(
         response_meta,
         timing,
         None,
+        None,
     )
     .await
     .map(|response| response.status)
@@ -89,6 +93,7 @@ pub(super) async fn request_with_prompt(
     response_meta: &crate::proxy::upstream_errors::UpstreamResponseMeta,
     timing: Option<&super::latency::ProbeRequestTiming>,
     test_prompt: Option<&str>,
+    session: Option<&RequestSession>,
 ) -> Result<super::response::ProbeResponse, ProbeError> {
     // Manual test prompts always use the complete native/fixed template.
     let use_minimal_prompt = use_minimal_prompt && test_prompt.is_none();
@@ -127,7 +132,14 @@ pub(super) async fn request_with_prompt(
     let native = state
         .keep_alive
         .client_templates
-        .prepare(client, &request_model, bearer, use_minimal_prompt, timeout)
+        .prepare(
+            client,
+            &request_model,
+            bearer,
+            use_minimal_prompt,
+            timeout,
+            session,
+        )
         .await;
     update(status, |s| s.reason = None);
     let mut native = native.map_err(|code| ProbeError::new(code, None))?;
@@ -141,8 +153,8 @@ pub(super) async fn request_with_prompt(
             .and_then(|value| value.to_str().ok())
             .map(str::to_string);
     });
-    // Reuse the selected native or fixed template with fresh background
-    // identifiers and the provider's authentication.
+    // Manual checks reuse their session; each request still gets fresh turn
+    // identifiers and the provider's current authentication.
     let forwarder = RequestForwarder::new(
         state.provider_router.clone(),
         timeout as u64,

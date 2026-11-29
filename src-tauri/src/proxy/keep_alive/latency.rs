@@ -1,6 +1,6 @@
 //! Cancellable performance checks using a fixed task and complete client templates.
 
-use super::{measurements::ProbeSample, probe, TaskSpec};
+use super::{client_templates::RequestSession, measurements::ProbeSample, probe, TaskSpec};
 use crate::{
     app_config::AppType,
     provider::{ModelKeepAliveConfig, Provider},
@@ -110,6 +110,7 @@ pub fn start(
     );
     tauri::async_runtime::spawn(async move {
         let _batch = guard;
+        let session = RequestSession::default();
         // Pause scheduled keep-alive for this exact model while measuring it.
         let foreground = state.keep_alive.foreground_request();
         foreground.activate(app.as_str(), &provider.id, &model);
@@ -164,6 +165,7 @@ pub fn start(
                     probe::request_with_prompt(
                         &state, &app, &provider, &model, timeout_seconds, false,
                         &status, &response_meta, Some(&timing), Some(BENCHMARK_PROMPT),
+                        Some(&session),
                     ),
                 ) => result.unwrap_or_else(|_| Err(probe::ProbeError::new("timeout", None))),
             };

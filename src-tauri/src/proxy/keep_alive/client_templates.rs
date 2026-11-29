@@ -114,6 +114,23 @@ pub(super) struct NativeRequest {
     pub session_id: String,
 }
 
+/// One explicit model check owns one session, including all of its retries.
+/// This is separate from the cached template and from per-request turn ids.
+#[derive(Clone)]
+pub(super) struct RequestSession {
+    session_id: String,
+    context_window_id: String,
+}
+
+impl Default for RequestSession {
+    fn default() -> Self {
+        Self {
+            session_id: Uuid::now_v7().to_string(),
+            context_window_id: Uuid::now_v7().to_string(),
+        }
+    }
+}
+
 pub(super) struct ClientTemplates {
     entries: Mutex<HashMap<TemplateKey, Arc<OnceCell<RequestTemplate>>>>,
 }
@@ -134,6 +151,7 @@ impl ClientTemplates {
         bearer: bool,
         use_minimal_prompt: bool,
         timeout: u32,
+        session: Option<&RequestSession>,
     ) -> Result<NativeRequest, &'static str> {
         // Rediscover on every request so installation, removal and updates can
         // switch between fixed and native templates without restarting workers.
@@ -189,18 +207,24 @@ impl ClientTemplates {
                 }
             })
             .await?;
-        Ok(template.fresh(client))
+        Ok(template.fresh(client, session))
     }
 }
 
 impl RequestTemplate {
-    fn fresh(&self, client: ClientKind) -> NativeRequest {
+    fn fresh(&self, client: ClientKind, session: Option<&RequestSession>) -> NativeRequest {
         let mut headers = self.headers.clone();
         let mut body = self.body.clone();
-        let session_id = match client {
-            ClientKind::Codex => Uuid::now_v7().to_string(),
-            ClientKind::Claude => Uuid::new_v4().to_string(),
-        };
+        let session_id = session
+            .map(|session| session.session_id.clone())
+            .unwrap_or_else(|| match client {
+                ClientKind::Codex => Uuid::now_v7().to_string(),
+                ClientKind::Claude => Uuid::new_v4().to_string(),
+            });
+        let context_window_id = session
+            .map(|session| session.context_window_id.clone())
+            .unwrap_or_else(|| Uuid::now_v7().to_string());
+        let turn_id = Uuid::now_v7().to_string();
 
         match client {
             ClientKind::Codex => {
@@ -214,19 +238,32 @@ impl RequestTemplate {
                     for (name, fresh) in [
                         ("session_id", session_id.clone()),
                         ("thread_id", session_id.clone()),
-                        ("turn_id", Uuid::now_v7().to_string()),
+                        ("turn_id", turn_id.clone()),
+                        ("request_id", turn_id.clone()),
                     ] {
                         if let Some(old) = meta.get(name).and_then(Value::as_str) {
                             replacements.push((old.to_string(), fresh));
                         }
                     }
-                    if let Some(turn) = meta
+                }
+                for raw in [
+                    body.pointer("/client_metadata/x-codex-turn-metadata")
+                        .and_then(Value::as_str),
+                    headers
                         .get("x-codex-turn-metadata")
-                        .and_then(Value::as_str)
-                        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-                    {
-                        if let Some(old) = turn.get("context_window_id").and_then(Value::as_str) {
-                            replacements.push((old.into(), Uuid::now_v7().to_string()));
+                        .and_then(|value| value.to_str().ok()),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if let Ok(turn) = serde_json::from_str::<Value>(raw) {
+                        for (name, fresh) in [
+                            ("context_window_id", &context_window_id),
+                            ("turn_id", &turn_id),
+                        ] {
+                            if let Some(old) = turn.get(name).and_then(Value::as_str) {
+                                replacements.push((old.into(), fresh.clone()));
+                            }
                         }
                     }
                 }
@@ -239,26 +276,48 @@ impl RequestTemplate {
                         }
                     }
                 }
+                if let Some(meta) = body
+                    .get_mut("client_metadata")
+                    .and_then(Value::as_object_mut)
+                {
+                    for (name, value) in [
+                        ("session_id", &session_id),
+                        ("thread_id", &session_id),
+                        ("turn_id", &turn_id),
+                        ("request_id", &turn_id),
+                    ] {
+                        if meta.get(name).is_some_and(Value::is_string) {
+                            meta.insert(name.into(), json!(value));
+                        }
+                    }
+                }
                 if let Some(raw) = body
                     .pointer_mut("/client_metadata/x-codex-turn-metadata")
                     .filter(|value| value.is_string())
                 {
-                    if let Ok(mut turn) = serde_json::from_str::<Value>(raw.as_str().unwrap_or(""))
-                    {
-                        if turn.get("turn_started_at_unix_ms").is_some() {
-                            turn["turn_started_at_unix_ms"] =
-                                json!(chrono::Utc::now().timestamp_millis());
-                        }
-                        *raw = Value::String(turn.to_string());
+                    if let Some(turn) = refresh_turn_metadata(
+                        raw.as_str().unwrap_or(""),
+                        &context_window_id,
+                        &turn_id,
+                    ) {
+                        *raw = Value::String(turn);
                     }
+                }
+                if let Some(turn) = headers
+                    .get("x-codex-turn-metadata")
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|raw| refresh_turn_metadata(raw, &context_window_id, &turn_id))
+                    .and_then(|value| HeaderValue::from_str(&value).ok())
+                {
+                    headers.insert("x-codex-turn-metadata", turn);
                 }
                 if body.get("prompt_cache_key").is_some() {
                     body["prompt_cache_key"] = json!(session_id);
                 }
             }
             ClientKind::Claude => {
-                // Keep the selected template's metadata; create a fresh session
-                // without replaying an interactive conversation.
+                // Keep the account/device identity, and reuse only this check's
+                // session. No interactive conversation is replayed.
                 if let Some(raw) = body.pointer_mut("/metadata/user_id") {
                     if let Some(mut identity) = raw
                         .as_str()
@@ -268,9 +327,23 @@ impl RequestTemplate {
                             identity["session_id"] = json!(session_id);
                         }
                         *raw = Value::String(identity.to_string());
+                    } else if let Some((prefix, _)) = raw
+                        .as_str()
+                        .and_then(|raw| raw.rsplit_once("_session_"))
+                        .filter(|(_, old_session)| Uuid::parse_str(old_session).is_ok())
+                    {
+                        // Older Claude Code versions use a string instead of JSON.
+                        *raw = Value::String(format!("{prefix}_session_{session_id}"));
                     }
                 }
             }
+        }
+        // A stable cache/session identity must never replay a request id.
+        if headers.contains_key("x-client-request-id") {
+            headers.insert(
+                "x-client-request-id",
+                HeaderValue::from_str(&turn_id).expect("generated UUID is a valid header"),
+            );
         }
         NativeRequest {
             endpoint: self.endpoint.clone(),
@@ -279,6 +352,22 @@ impl RequestTemplate {
             session_id,
         }
     }
+}
+
+fn refresh_turn_metadata(raw: &str, context_window_id: &str, turn_id: &str) -> Option<String> {
+    let mut turn = serde_json::from_str::<Value>(raw).ok()?;
+    for (name, value) in [
+        ("context_window_id", context_window_id),
+        ("turn_id", turn_id),
+    ] {
+        if turn.get(name).is_some_and(Value::is_string) {
+            turn[name] = json!(value);
+        }
+    }
+    if turn.get("turn_started_at_unix_ms").is_some() {
+        turn["turn_started_at_unix_ms"] = json!(chrono::Utc::now().timestamp_millis());
+    }
+    Some(turn.to_string())
 }
 
 fn replace_text(text: &str, replacements: &[(String, String)]) -> String {
