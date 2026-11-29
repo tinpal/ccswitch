@@ -195,6 +195,41 @@ pub fn codex_provider_uses_anthropic(provider: &Provider) -> bool {
         .unwrap_or(false)
 }
 
+pub fn codex_provider_uses_gemini(provider: &Provider) -> bool {
+    if provider.is_github_copilot() || provider.is_codex_oauth() || provider.is_xai_oauth() {
+        return false;
+    }
+    let format = provider
+        .meta
+        .as_ref()
+        .and_then(|m| m.api_format.as_deref())
+        .or_else(|| {
+            provider
+                .settings_config
+                .get("api_format")
+                .and_then(JsonValue::as_str)
+        })
+        .or_else(|| {
+            provider
+                .settings_config
+                .get("apiFormat")
+                .and_then(JsonValue::as_str)
+        });
+    if let Some(format) = format {
+        return format == "gemini_native";
+    }
+    provider
+        .settings_config
+        .get("config")
+        .and_then(JsonValue::as_str)
+        .and_then(extract_codex_wire_api_from_toml)
+        .is_some_and(|format| format == "gemini_native")
+}
+
+pub fn should_convert_codex_responses_to_gemini(provider: &Provider, endpoint: &str) -> bool {
+    is_codex_responses_endpoint(endpoint) && codex_provider_uses_gemini(provider)
+}
+
 pub fn should_convert_codex_responses_to_anthropic(provider: &Provider, endpoint: &str) -> bool {
     let path = endpoint
         .split_once('?')
@@ -421,7 +456,7 @@ pub fn resolve_codex_catalog_tool_profile(
     if provider.is_github_copilot() {
         return CodexCatalogToolProfile::Copilot;
     }
-    if codex_provider_uses_anthropic(provider) {
+    if codex_provider_uses_anthropic(provider) || codex_provider_uses_gemini(provider) {
         return CodexCatalogToolProfile::Anthropic;
     }
 
@@ -1236,7 +1271,9 @@ impl ProviderAdapter for CodexAdapter {
         //   ANTHROPIC_AUTH_TOKEN → Authorization: Bearer (default, AuthStrategy::Bearer)
         // The two are mutually exclusive to avoid a 401 from the gateway receiving
         // both auth headers at once. All other Codex upstreams stay pure Bearer.
-        let strategy = if codex_provider_uses_anthropic(provider) {
+        let strategy = if codex_provider_uses_gemini(provider) {
+            AuthStrategy::Google
+        } else if codex_provider_uses_anthropic(provider) {
             let uses_x_api_key = provider
                 .meta
                 .as_ref()
@@ -1295,6 +1332,12 @@ impl ProviderAdapter for CodexAdapter {
         if auth.strategy == AuthStrategy::GitHubCopilot {
             return super::copilot_auth::build_copilot_request_headers(&auth.api_key);
         }
+        if auth.strategy == AuthStrategy::Google {
+            return Ok(vec![(
+                http::HeaderName::from_static("x-goog-api-key"),
+                auth_header_value(&auth.api_key)?,
+            )]);
+        }
         let bearer = format!("Bearer {}", auth.api_key);
         // Anthropic gateway: send only x-api-key (anthropic-version is filled in by
         // the forwarder). Mutually exclusive with Bearer to avoid a 401 from the
@@ -1314,3 +1357,6 @@ impl ProviderAdapter for CodexAdapter {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod gemini_tests;

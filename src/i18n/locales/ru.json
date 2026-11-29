@@ -2217,6 +2217,7 @@
     "upstreamFormatChat": "Chat Completions (требуется преобразование)",
     "upstreamFormatResponses": "Responses (нативно)",
     "upstreamFormatAnthropic": "Anthropic Messages (требуется преобразование)",
+    "upstreamFormatGemini": "Gemini Native generateContent (requires conversion)",
     "anthropicAuthFieldLabel": "Поле авторизации",
     "anthropicAuthFieldAuthToken": "ANTHROPIC_AUTH_TOKEN (Authorization)",
     "anthropicAuthFieldApiKey": "ANTHROPIC_API_KEY (x-api-key)",

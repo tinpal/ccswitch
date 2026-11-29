@@ -207,7 +207,8 @@ export function providerNeedsRouting(
     if (
       provider.meta?.isFullUrl === true ||
       fmt === "openai_chat" ||
-      fmt === "anthropic"
+      fmt === "anthropic" ||
+      fmt === "gemini_native"
     )
       return true;
     const config = (provider.settingsConfig as Record<string, unknown>)?.config;

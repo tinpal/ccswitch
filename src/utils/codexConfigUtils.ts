@@ -499,6 +499,8 @@ export const isCodexAnthropicWireApi = (
 export const codexApiFormatFromWireApi = (
   wireApi: string | undefined | null,
 ): CodexApiFormat | undefined => {
+  if ((wireApi ?? "").trim().toLowerCase() === "gemini_native")
+    return "gemini_native";
   if (isCodexChatWireApi(wireApi)) return "openai_chat";
   if (isCodexAnthropicWireApi(wireApi)) return "anthropic";
   switch ((wireApi ?? "").trim().toLowerCase()) {

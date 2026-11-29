@@ -1096,6 +1096,10 @@ export function CodexFormFields({
           undefined,
           customUserAgent,
           {
+            apiFormat:
+              effectiveApiFormat === "gemini_native"
+                ? "google-generative-ai"
+                : undefined,
             requestHeaders: modelFetchRequestHeaders(localProxyHeadersOverride),
           },
         ),
@@ -1107,6 +1111,7 @@ export function CodexFormFields({
     receiveFetchedModels,
     codexBaseUrl,
     codexApiKey,
+    effectiveApiFormat,
     codexModel,
     catalogModels,
     isFullUrl,
@@ -1563,7 +1568,8 @@ export function CodexFormFields({
           } else if (
             value === "openai_chat" ||
             value === "openai_responses" ||
-            value === "anthropic"
+            value === "anthropic" ||
+            value === "gemini_native"
           ) {
             onApiFormatChange(value);
           }
@@ -1597,12 +1603,21 @@ export function CodexFormFields({
               })}
             </SelectItem>
           )}
+          {!isCopilotPreset && (
+            <SelectItem value="gemini_native">
+              {t("codexConfig.upstreamFormatGemini", {
+                defaultValue: "Gemini Native generateContent（需转换）",
+              })}
+            </SelectItem>
+          )}
         </SelectContent>
       </Select>
       {/* 直连下 Chat / Anthropic 发不出请求，按实际模式提示后果；Copilot 恒需路由，单独提示。 */}
       {directModeFormatNotice &&
         !isCopilotPreset &&
-        (isChatFormat || isAnthropicFormat) && (
+        (isChatFormat ||
+          isAnthropicFormat ||
+          effectiveApiFormat === "gemini_native") && (
           <DirectModeFormatWarning notice={directModeFormatNotice} />
         )}
       {isCopilotPreset && (

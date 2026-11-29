@@ -2217,6 +2217,7 @@
     "upstreamFormatChat": "Chat Completions（変換が必要）",
     "upstreamFormatResponses": "Responses（ネイティブ）",
     "upstreamFormatAnthropic": "Anthropic Messages（変換が必要）",
+    "upstreamFormatGemini": "Gemini Native generateContent (requires conversion)",
     "anthropicAuthFieldLabel": "認証フィールド",
     "anthropicAuthFieldAuthToken": "ANTHROPIC_AUTH_TOKEN（Authorization）",
     "anthropicAuthFieldApiKey": "ANTHROPIC_API_KEY（x-api-key）",

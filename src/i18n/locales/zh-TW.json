@@ -2220,6 +2220,7 @@
     "upstreamFormatChat": "Chat Completions（需轉換）",
     "upstreamFormatResponses": "Responses（原生）",
     "upstreamFormatAnthropic": "Anthropic Messages（需轉換）",
+    "upstreamFormatGemini": "Gemini Native generateContent（需轉換）",
     "anthropicAuthFieldLabel": "認證欄位",
     "anthropicAuthFieldAuthToken": "ANTHROPIC_AUTH_TOKEN（Authorization）",
     "anthropicAuthFieldApiKey": "ANTHROPIC_API_KEY（x-api-key）",

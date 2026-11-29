@@ -1332,7 +1332,10 @@ async fn forward_responses_for_context(
     ctx.provider = result.provider;
     let response = result.response;
 
-    if codex_upstream_format == Some(CodexUpstreamFormat::Anthropic) {
+    if matches!(
+        codex_upstream_format,
+        Some(CodexUpstreamFormat::Anthropic | CodexUpstreamFormat::GeminiNative)
+    ) {
         return handle_codex_anthropic_to_responses_transform(
             response,
             ctx,
@@ -1340,6 +1343,7 @@ async fn forward_responses_for_context(
             is_stream,
             connection_guard,
             codex_tool_context,
+            codex_upstream_format == Some(CodexUpstreamFormat::GeminiNative),
         )
         .await;
     }
@@ -2100,6 +2104,7 @@ async fn handle_codex_anthropic_to_responses_transform(
     is_stream: bool,
     connection_guard: Option<ActiveConnectionGuard>,
     codex_tool_context: transform_codex_chat::CodexToolContext,
+    gemini_native: bool,
 ) -> Result<axum::response::Response, ProxyError> {
     let (response, mut terminal_hook) = response.take_success_terminal_hook();
     let status = response.status();
@@ -2112,7 +2117,23 @@ async fn handle_codex_anthropic_to_responses_transform(
     // explicit JSON media type. Explicit JSON is buffered below so 2xx error
     // envelopes and gateways that ignore stream:true can be converted faithfully.
     if response.is_sse() || (is_stream && !response.is_json()) {
-        let stream = response.bytes_stream();
+        let stream: std::pin::Pin<
+            Box<dyn futures::Stream<Item = Result<Bytes, std::io::Error>> + Send>,
+        > = if gemini_native {
+            Box::pin(create_anthropic_sse_stream_from_gemini(
+                response.bytes_stream(),
+                Some(state.gemini_shadow.clone()),
+                Some(ctx.provider.id.clone()),
+                Some(ctx.session_id.clone()),
+                None,
+            ))
+        } else {
+            Box::pin(
+                response
+                    .bytes_stream()
+                    .map(|r| r.map_err(|e| std::io::Error::other(e.to_string()))),
+            )
+        };
         let sse_stream =
             create_responses_sse_stream_from_anthropic_with_context(stream, codex_tool_context);
         return build_codex_anthropic_sse_response(
@@ -2134,11 +2155,39 @@ async fn handle_codex_anthropic_to_responses_transform(
     let (mut response_headers, status, body_bytes) =
         read_decoded_body(response, ctx.tag, body_timeout).await?;
     let body_str = String::from_utf8_lossy(&body_bytes);
+    let mut gemini_json = gemini_native;
     let anthropic_response: Value = match serde_json::from_slice(&body_bytes) {
         Ok(value) => value,
         // Fallback sniffing symmetric to the chat / claude side (#2234): when the
         // upstream returns an Anthropic SSE body with an unmarked Content-Type,
         // aggregate it back into a message before continuing the conversion.
+        Err(_) if gemini_native && body_looks_like_sse(&body_str) => {
+            let source_bytes = body_bytes.clone();
+            let source =
+                futures::stream::once(async move { Ok::<Bytes, std::io::Error>(source_bytes) });
+            let converted = create_anthropic_sse_stream_from_gemini(
+                source,
+                Some(state.gemini_shadow.clone()),
+                Some(ctx.provider.id.clone()),
+                Some(ctx.session_id.clone()),
+                None,
+            );
+            futures::pin_mut!(converted);
+            let mut message_sse = Vec::new();
+            while let Some(chunk) = converted.next().await {
+                let chunk = chunk.map_err(|e| ProxyError::TransformError(e.to_string()))?;
+                if message_sse.len() + chunk.len() > super::hyper_client::MAX_RESPONSE_BODY_BYTES {
+                    return Err(ProxyError::TransformError(
+                        "Converted Gemini response exceeds body limit".into(),
+                    ));
+                }
+                message_sse.extend_from_slice(&chunk);
+            }
+            gemini_json = false;
+            transform_codex_anthropic::anthropic_sse_to_message_value(&String::from_utf8_lossy(
+                &message_sse,
+            ))?
+        }
         Err(_) if body_looks_like_sse(&body_str) => {
             log::warn!("[Codex] Upstream returned an unmarked Anthropic SSE body, falling back to aggregation");
             transform_codex_anthropic::anthropic_sse_to_message_value(&body_str).map_err(|e| {
@@ -2158,6 +2207,18 @@ async fn handle_codex_anthropic_to_responses_transform(
                 &body_str,
             ));
         }
+    };
+
+    let anthropic_response = if gemini_json {
+        transform_gemini::gemini_to_anthropic_with_shadow_and_hints(
+            anthropic_response,
+            Some(state.gemini_shadow.as_ref()),
+            Some(&ctx.provider.id),
+            Some(&ctx.session_id),
+            None,
+        )?
+    } else {
+        anthropic_response
     };
 
     if is_stream {
@@ -5708,6 +5769,7 @@ mod stack_tests {
                     retry_interval_seconds: 0,
                     max_retries: Some(2),
                     max_elapsed_seconds: 600,
+                    retry_delay: Default::default(),
                 })
                 .unwrap();
             let mut provider = crate::provider::Provider::with_id(

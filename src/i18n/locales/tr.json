@@ -2146,6 +2146,7 @@
     "upstreamFormatChat": "Sohbet Tamamlamaları (dönüşüm gerekli)",
     "upstreamFormatResponses": "Yanıtlar (yerel)",
     "upstreamFormatAnthropic": "Anthropic Mesajlar (dönüştürme gerekli)",
+    "upstreamFormatGemini": "Gemini Native generateContent (requires conversion)",
     "anthropicAuthFieldLabel": "Kimlik doğrulama alanı",
     "anthropicAuthFieldAuthToken": "ANTHROPIC_AUTH_TOKEN (Yetkilendirme)",
     "anthropicAuthFieldApiKey": "ANTHROPIC_API_KEY (x-api-key)",

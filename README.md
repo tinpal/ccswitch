@@ -11,6 +11,7 @@
 > Foreground conversations pause keep-alive only for the same provider and resolved upstream model.
 > Antigravity defaults persist the native model setting. A dedicated agy launcher loads saved credentials and endpoints in ordinary terminals without affecting Gemini CLI.
 > Updated on 2026-11-29: Model checks combines local ModelTrace fingerprints and fixed-task performance tests with full client templates, timing metrics, official Codex / Claude login and model discovery. Both modes now reuse a session and cache key within each model run, while refreshing request identifiers. Fingerprints complete the first valid sample before parallel follow-ups. See [model check documentation](docs/model-probes-zh.md).
+> Updated on 2026-11-29: Codex supports Gemini Native generateContent upstreams through the local Responses bridge, including tools, JSON and SSE. Integrated on current main with the existing model checks and cache fixes.
 > See [定制功能与构建说明](CUSTOMIZATION.md) for configuration, build commands and provenance. The original upstream documentation follows.
 
 <div align="center">

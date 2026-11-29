@@ -2217,6 +2217,7 @@
     "upstreamFormatChat": "Chat Completions (변환 필요)",
     "upstreamFormatResponses": "Responses (네이티브)",
     "upstreamFormatAnthropic": "Anthropic Messages (변환 필요)",
+    "upstreamFormatGemini": "Gemini Native generateContent (requires conversion)",
     "anthropicAuthFieldLabel": "인증 필드",
     "anthropicAuthFieldAuthToken": "ANTHROPIC_AUTH_TOKEN (Authorization)",
     "anthropicAuthFieldApiKey": "ANTHROPIC_API_KEY (x-api-key)",
