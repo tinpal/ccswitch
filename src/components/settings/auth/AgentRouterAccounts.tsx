@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
@@ -6,12 +6,14 @@ import { Input, fieldClass } from "@/components/ui/input";
 import { settingsApi } from "@/lib/api";
 import { toast } from "@/lib/toast";
 
+type LoginProvider = "github" | "linuxdo";
 interface Account {
   id: number;
   name: string;
   balance: number;
   updated: number;
   key_id: number | null;
+  login?: LoginProvider;
 }
 interface State {
   accounts: Record<string, Account>;
@@ -83,6 +85,24 @@ export function AgentRouterAccounts() {
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [loginChoices, setLoginChoices] = useState<
+    Record<number, LoginProvider>
+  >({});
+  const [openingAccount, setOpeningAccount] = useState<number | null>(null);
+  const refreshOnReturn = useRef<number | null>(null);
+  const refetchAccounts = query.refetch;
+  useEffect(() => {
+    const onFocus = () => {
+      const id = refreshOnReturn.current;
+      if (id === null) return;
+      refreshOnReturn.current = null;
+      void manage("refresh", { id })
+        .then(() => refetchAccounts())
+        .catch((e) => setNotice(String(e)));
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refetchAccounts]);
   const [threshold, setThreshold] = useState("");
   const [open, setOpen] = useState<number | null>(null);
   const [keys, setKeys] = useState<Key[]>([]);
@@ -267,6 +287,12 @@ export function AgentRouterAccounts() {
       )}
       {accounts.length > 0 && (
         <p className="text-caption text-fg-2">
+          首次领取时，选择登录方式，并在该账号的专用 Chrome
+          窗口登录。以后会复用此窗口的账号资料，授权完成后切回即可刷新余额。
+        </p>
+      )}
+      {accounts.length > 0 && (
+        <p className="text-caption text-fg-2">
           每个账号绑定一把 Key 后即可参与调度。当前账号余额不足时，按用户 ID
           顺序选择余额达标的候选账号。请求期间最多缓存 15 秒。
         </p>
@@ -290,6 +316,50 @@ export function AgentRouterAccounts() {
               <span className="text-danger">余额不足</span>
             )}
             <div className="ml-auto flex flex-wrap gap-1">
+              <select
+                className={fieldClass + " h-control-sm w-auto"}
+                aria-label={`${a.name} 的领取登录方式`}
+                disabled={busy}
+                value={loginChoices[a.id] ?? a.login ?? ""}
+                onChange={(e) =>
+                  setLoginChoices((choices) => ({
+                    ...choices,
+                    [a.id]: e.target.value as LoginProvider,
+                  }))
+                }
+              >
+                <option value="" disabled>
+                  登录方式
+                </option>
+                <option value="github">GitHub</option>
+                <option value="linuxdo">LinuxDO</option>
+              </select>
+              <Button
+                type="button"
+                size="sm"
+                variant="neutral"
+                disabled={busy || !(loginChoices[a.id] ?? a.login)}
+                title="在此账号的专用 Chrome 窗口中登录领取"
+                onClick={() =>
+                  void run(async () => {
+                    setOpeningAccount(a.id);
+                    refreshOnReturn.current = a.id;
+                    try {
+                      await invoke("agentrouter_start_claim_login", {
+                        id: a.id,
+                        login: loginChoices[a.id] ?? a.login,
+                      });
+                      setNotice(
+                        `已在 ${a.name} 的专用 Chrome 中选择登录方式。如第三方要求授权，请在该窗口确认。到账结果以官网提示为准。`,
+                      );
+                    } finally {
+                      setOpeningAccount(null);
+                    }
+                  })
+                }
+              >
+                {openingAccount === a.id ? "正在打开…" : "领取"}
+              </Button>
               <Button
                 type="button"
                 variant="quiet"
@@ -486,7 +556,7 @@ export function AgentRouterAccounts() {
         >
           {confirm.type === "delete"
             ? `从官网永久删除 Key「${confirm.label}」？`
-            : `从本机移除账号「${confirm.label}」？`}
+            : `从本机账号列表移除「${confirm.label}」？专用 Chrome 登录资料保留，重新导入相同 ID 时可继续使用。`}
           <Button
             type="button"
             size="sm"

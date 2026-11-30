@@ -8,6 +8,16 @@ use std::{
 };
 use tokio::sync::Mutex;
 
+#[cfg(windows)]
+mod chrome_login;
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LoginProvider {
+    Github,
+    Linuxdo,
+}
+
 pub const ACTIVE_KEY: &str = "ccswitch-agentrouter-active";
 const SITE: &str = "https://agentrouter.org";
 const LOW: &str = "AgentRouter 账号余额低于阈值。请在授权中心选择另一个账号。";
@@ -19,6 +29,8 @@ pub struct Account {
     balance: f64,
     updated: i64,
     key_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    login: Option<LoginProvider>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -35,12 +47,15 @@ struct CachedKey {
 
 static CACHE: Mutex<Option<CachedKey>> = Mutex::const_new(None);
 
-fn store_path() -> Result<PathBuf, String> {
+fn local_dir() -> Result<PathBuf, String> {
     Ok(dirs::data_local_dir()
         .ok_or("找不到本机数据目录")?
         .join("com.ccswitch.desktop")
-        .join("agentrouter")
-        .join("accounts.json"))
+        .join("agentrouter"))
+}
+
+fn store_path() -> Result<PathBuf, String> {
+    Ok(local_dir()?.join("accounts.json"))
 }
 
 fn read() -> Result<Accounts, String> {
@@ -282,6 +297,35 @@ pub async fn agentrouter_login(window: tauri::WebviewWindow) -> Result<(), Strin
     Err("请使用默认浏览器打开 AgentRouter 官网。".into())
 }
 
+#[tauri::command]
+pub async fn agentrouter_start_claim_login(
+    window: tauri::WebviewWindow,
+    id: i64,
+    login: LoginProvider,
+) -> Result<(), String> {
+    main_window(&window)?;
+    #[cfg(windows)]
+    {
+        static LOGIN: Mutex<()> = Mutex::const_new(());
+        let _one_click = LOGIN.try_lock().map_err(|_| "已有登录窗口正在打开")?;
+        let chrome = installed_chrome().ok_or("找不到本机 Google Chrome")?;
+        {
+            let _lock = CACHE.lock().await;
+            let mut state = read()?;
+            state.accounts.get_mut(&id).ok_or("账号已移除")?.login = Some(login);
+            save(&state)?;
+        }
+        return tauri::async_runtime::spawn_blocking(move || chrome_login::open(chrome, id, login))
+            .await
+            .map_err(|e| format!("打开 Chrome 登录窗口失败：{e}"))?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, login);
+        Err("此功能需要 Windows 版 Chrome".into())
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
@@ -325,6 +369,7 @@ pub async fn agentrouter_manage(
             }
             let (name, balance) = balance(id, token).await?;
             let key_id = state.accounts.get(&id).and_then(|a| a.key_id);
+            let login = state.accounts.get(&id).and_then(|a| a.login);
             let old = credential(id, None).ok();
             credential(id, Some(Some(token)))?;
             state.accounts.insert(
@@ -335,6 +380,7 @@ pub async fn agentrouter_manage(
                     balance,
                     updated: chrono::Utc::now().timestamp(),
                     key_id,
+                    login,
                 },
             );
             if let Err(e) = save(&state) {
