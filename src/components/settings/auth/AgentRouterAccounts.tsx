@@ -139,10 +139,11 @@ export function AgentRouterAccounts() {
           variant="neutral"
           onClick={() => {
             setShowImport(true);
+            setNotice("");
             void invoke("agentrouter_login").catch((e) => setNotice(String(e)));
           }}
         >
-          登录账号
+          用 Chrome 登录
         </Button>
         <Button
           type="button"
@@ -154,7 +155,7 @@ export function AgentRouterAccounts() {
               .catch((e) => setNotice(String(e)))
           }
         >
-          用浏览器打开官网
+          用默认浏览器打开官网
         </Button>
         <Button
           type="button"

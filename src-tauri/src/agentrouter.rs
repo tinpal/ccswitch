@@ -9,21 +9,6 @@ use std::{
 use tokio::sync::Mutex;
 
 pub const ACTIVE_KEY: &str = "ccswitch-agentrouter-active";
-pub const LOGIN_WINDOW: &str = "agentrouter-login";
-
-pub fn exclude_login_window<R: tauri::Runtime>(
-    dispatch: impl Fn(tauri::ipc::Invoke<R>) -> bool,
-) -> impl Fn(tauri::ipc::Invoke<R>) -> bool {
-    move |invoke| {
-        if invoke.message.webview_ref().label() == LOGIN_WINDOW {
-            invoke
-                .resolver
-                .reject("App commands are unavailable in the login window");
-            return true;
-        }
-        dispatch(invoke)
-    }
-}
 const SITE: &str = "https://agentrouter.org";
 const LOW: &str = "AgentRouter 账号余额低于阈值。请在授权中心选择另一个账号。";
 
@@ -244,57 +229,57 @@ pub async fn agentrouter_accounts(window: tauri::WebviewWindow) -> Result<Accoun
     read()
 }
 
-// The website owns OAuth, its state and the callback. This private window has no
-// app capability and does not read provider cookies or login credentials.
-#[tauri::command]
-pub async fn agentrouter_login(
-    window: tauri::WebviewWindow,
-    app: tauri::AppHandle,
-) -> Result<(), String> {
-    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
-    main_window(&window)?;
-    if let Some(open) = app.get_webview_window(LOGIN_WINDOW) {
-        open.show().map_err(|e| e.to_string())?;
-        return open.set_focus().map_err(|e| e.to_string());
-    }
-    fn allowed(url: &url::Url) -> bool {
-        url.scheme() == "https"
-            && url.port_or_known_default() == Some(443)
-            && url.username().is_empty()
-            && url.password().is_none()
-            && matches!(
-                url.host_str(),
-                Some("agentrouter.org" | "github.com" | "connect.linux.do" | "linux.do")
-            )
-    }
-    let handle = app.clone();
-    WebviewWindowBuilder::new(
-        &app,
-        LOGIN_WINDOW,
-        WebviewUrl::External("https://agentrouter.org/console/personal".parse().unwrap()),
-    )
-    .title("AgentRouter · GitHub / LinuxDO")
-    .inner_size(940., 720.)
-    .incognito(true)
-    .disable_drag_drop_handler()
-    .data_directory(
-        app.path()
-            .app_local_data_dir()
-            .map_err(|e| e.to_string())?
-            .join("agentrouter-login"),
-    )
-    .on_navigation(allowed)
-    .on_new_window(move |url, _| {
-        if allowed(&url) {
-            if let Some(login) = handle.get_webview_window(LOGIN_WINDOW) {
-                let _ = login.navigate(url);
+#[cfg(windows)]
+fn installed_chrome() -> Option<PathBuf> {
+    use winreg::{
+        enums::{
+            HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
+        },
+        RegKey,
+    };
+
+    let app_path = r"Software\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe";
+    for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+            let path = RegKey::predef(hive)
+                .open_subkey_with_flags(app_path, KEY_READ | view)
+                .and_then(|key| key.get_value::<String, _>(""));
+            if let Ok(value) = path {
+                let exe = PathBuf::from(value.trim().trim_matches('"'));
+                if exe.is_absolute() && exe.is_file() {
+                    return Some(exe);
+                }
             }
         }
-        tauri::webview::NewWindowResponse::Deny
-    })
-    .build()
-    .map_err(|e| e.to_string())?;
-    Ok(())
+    }
+
+    [
+        "LOCALAPPDATA",
+        "ProgramW6432",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+    ]
+    .into_iter()
+    .filter_map(std::env::var_os)
+    .map(|dir| PathBuf::from(dir).join(r"Google\Chrome\Application\chrome.exe"))
+    .find(|exe| exe.is_absolute() && exe.is_file())
+}
+
+#[tauri::command]
+pub async fn agentrouter_login(window: tauri::WebviewWindow) -> Result<(), String> {
+    main_window(&window)?;
+    #[cfg(windows)]
+    {
+        let chrome = installed_chrome()
+            .ok_or("找不到已安装的 Google Chrome，可点「用默认浏览器打开官网」继续。")?;
+        std::process::Command::new(chrome)
+            .arg("https://agentrouter.org/console/personal")
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("打开 Google Chrome 失败：{e}"))
+    }
+    #[cfg(not(windows))]
+    Err("请使用默认浏览器打开 AgentRouter 官网。".into())
 }
 
 #[derive(Deserialize)]
