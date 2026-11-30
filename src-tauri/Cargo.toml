@@ -1,6 +1,6 @@
 [package]
 name = "cc-switch"
-version = "4.0.48"
+version = "4.0.49"
 description = "All-in-One Assistant for Claude Code, Codex & Gemini CLI"
 authors = ["Jason Young"]
 license = "MIT"
@@ -90,7 +90,7 @@ png = "0.18"
 rusqlite = { version = "0.31", features = ["bundled", "backup", "hooks"] }
 indexmap = { version = "2", features = ["serde"] }
 rust_decimal = "1.33"
-uuid = { version = "1.11", features = ["v4", "v7"] }
+uuid = { version = "1.11", features = ["v4", "v7", "serde"] }
 sha2 = "0.10"
 hmac = "0.12"
 subtle = "2.6"

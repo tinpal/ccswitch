@@ -7,6 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::Mutex;
+use uuid::Uuid;
 
 #[cfg(windows)]
 mod chrome_login;
@@ -54,6 +55,20 @@ pub struct Accounts {
     accounts: BTreeMap<i64, Account>,
     active: Option<i64>,
     threshold: f64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    chrome_profiles: BTreeMap<i64, Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending_chrome: Option<Uuid>,
+}
+
+impl Accounts {
+    // Earlier releases used the verified AgentRouter user ID as the directory.
+    fn chrome_profile(&self, id: i64) -> String {
+        self.chrome_profiles
+            .get(&id)
+            .map(ToString::to_string)
+            .unwrap_or_else(|| id.to_string())
+    }
 }
 
 struct CachedKey {
@@ -313,20 +328,39 @@ fn installed_chrome() -> Option<PathBuf> {
 }
 
 #[tauri::command]
-pub async fn agentrouter_login(window: tauri::WebviewWindow) -> Result<(), String> {
+pub async fn agentrouter_login(
+    window: tauri::WebviewWindow,
+    id: Option<i64>,
+) -> Result<(), String> {
     main_window(&window)?;
     #[cfg(windows)]
     {
         let chrome = installed_chrome()
             .ok_or("找不到已安装的 Google Chrome，可点「用默认浏览器打开官网」继续。")?;
-        std::process::Command::new(chrome)
-            .arg("https://agentrouter.org/console/personal")
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("打开 Google Chrome 失败：{e}"))
+        let profile = {
+            let _lock = CACHE.lock().await;
+            let mut state = read()?;
+            match id {
+                Some(id) => {
+                    if !state.accounts.contains_key(&id) {
+                        return Err("账号已移除".into());
+                    }
+                    state.chrome_profile(id)
+                }
+                None => {
+                    let ticket = *state.pending_chrome.get_or_insert_with(Uuid::new_v4);
+                    save(&state)?;
+                    ticket.to_string()
+                }
+            }
+        };
+        chrome_login::open_personal(&chrome, &profile)
     }
     #[cfg(not(windows))]
-    Err("请使用默认浏览器打开 AgentRouter 官网。".into())
+    {
+        let _ = id;
+        Err("请使用默认浏览器打开 AgentRouter 官网。".into())
+    }
 }
 
 #[tauri::command]
@@ -341,7 +375,7 @@ pub async fn agentrouter_start_claim_login(
         static LOGIN: Mutex<()> = Mutex::const_new(());
         let _one_click = LOGIN.try_lock().map_err(|_| "已有登录窗口正在打开")?;
         let chrome = installed_chrome().ok_or("找不到本机 Google Chrome")?;
-        let login = {
+        let (login, profile) = {
             let _lock = CACHE.lock().await;
             let mut state = read()?;
             let account = state.accounts.get_mut(&id).ok_or("账号已移除")?;
@@ -353,11 +387,13 @@ pub async fn agentrouter_start_claim_login(
                 account.login = Some(resolved);
                 save(&state)?;
             }
-            resolved
+            (resolved, state.chrome_profile(id))
         };
-        return tauri::async_runtime::spawn_blocking(move || chrome_login::open(chrome, id, login))
-            .await
-            .map_err(|e| format!("打开 Chrome 登录窗口失败：{e}"))?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            chrome_login::open(chrome, &profile, login)
+        })
+        .await
+        .map_err(|e| format!("打开 Chrome 登录窗口失败：{e}"))?;
     }
     #[cfg(not(windows))]
     {
@@ -370,6 +406,7 @@ pub async fn agentrouter_start_claim_login(
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
     Import { id: i64, token: String },
+    AbandonLogin { ticket: Uuid },
     Refresh { id: i64 },
     Keys { id: i64 },
     Reveal { id: i64, key_id: i64 },
@@ -380,6 +417,100 @@ pub enum Action {
     Unbind { id: i64 },
     Remove { id: i64 },
     Threshold { value: f64 },
+}
+
+fn validate_token(token: &str) -> Result<(), String> {
+    if token.is_empty() || token.len() > 2048 || !token.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("请输入官网生成的系统访问令牌".into());
+    }
+    Ok(())
+}
+
+async fn import_account(
+    state: &mut Accounts,
+    id: i64,
+    token: &str,
+    ticket: Option<Uuid>,
+) -> Result<(), String> {
+    validate_token(token)?;
+    if id <= 0 {
+        return Err("用户 ID 无效".into());
+    }
+    if let Some(ticket) = ticket {
+        if state.pending_chrome != Some(ticket)
+            || state
+                .chrome_profiles
+                .iter()
+                .any(|(owner, profile)| *profile == ticket && *owner != id)
+        {
+            return Err("此 Chrome 登录窗口已关联或已放弃，请重新打开登录窗口".into());
+        }
+    }
+    let (name, balance) = balance(id, token).await?;
+    let previous = state.accounts.get(&id);
+    let account = Account {
+        id,
+        name,
+        balance,
+        updated: chrono::Utc::now().timestamp(),
+        key_id: previous.and_then(|a| a.key_id),
+        login: previous.and_then(|a| a.login),
+    };
+    #[cfg(windows)]
+    let old =
+        crate::services::skill_repo_tokens::wincred::read(&format!("cc-switch-agentrouter:{id}"))
+            .map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    let old: Option<String> = None;
+    credential(id, Some(Some(token)))?;
+    state.accounts.insert(id, account);
+    if let Some(ticket) = ticket {
+        state.chrome_profiles.insert(id, ticket);
+        state.pending_chrome = None;
+    }
+    if let Err(e) = save(state) {
+        credential(id, Some(old.as_deref()))?;
+        return Err(e);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn agentrouter_finish_login(
+    window: tauri::WebviewWindow,
+    ticket: Uuid,
+    token: String,
+    id: Option<i64>,
+) -> Result<i64, String> {
+    main_window(&window)?;
+    validate_token(token.trim())?;
+    if read()?.pending_chrome != Some(ticket) {
+        return Err("待关联的 Chrome 窗口已变更".into());
+    }
+    #[cfg(windows)]
+    {
+        let id = match id {
+            Some(id) => id,
+            None => {
+                let chrome = installed_chrome().ok_or("找不到 Google Chrome")?;
+                tauri::async_runtime::spawn_blocking(move || {
+                    chrome_login::account_id(&chrome, ticket)
+                })
+                .await
+                .map_err(|e| e.to_string())??
+            }
+        };
+        let mut cache = CACHE.lock().await;
+        let mut state = read()?;
+        import_account(&mut state, id, token.trim(), Some(ticket)).await?;
+        *cache = None;
+        Ok(id)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = id;
+        Err("此功能需要 Windows 版 Chrome".into())
+    }
 }
 
 #[tauri::command]
@@ -399,35 +530,14 @@ pub async fn agentrouter_manage(
             state.threshold = value;
         }
         Action::Import { id, token } => {
-            let token = token.trim();
-            if id <= 0
-                || token.is_empty()
-                || token.len() > 2048
-                || token.chars().any(char::is_whitespace)
-            {
-                return Err("请提供有效的用户 ID 和系统令牌".into());
-            }
-            let (name, balance) = balance(id, token).await?;
-            let key_id = state.accounts.get(&id).and_then(|a| a.key_id);
-            let login = state.accounts.get(&id).and_then(|a| a.login);
-            let old = credential(id, None).ok();
-            credential(id, Some(Some(token)))?;
-            state.accounts.insert(
-                id,
-                Account {
-                    id,
-                    name,
-                    balance,
-                    updated: chrono::Utc::now().timestamp(),
-                    key_id,
-                    login,
-                },
-            );
-            if let Err(e) = save(&state) {
-                let _ = credential(id, Some(old.as_deref()));
-                return Err(e);
-            }
+            import_account(&mut state, id, token.trim(), None).await?;
             return Ok(Value::Null);
+        }
+        Action::AbandonLogin { ticket } => {
+            if state.pending_chrome != Some(ticket) {
+                return Err("待关联的窗口已变更".into());
+            }
+            state.pending_chrome = None;
         }
         Action::Remove { id } => {
             state.accounts.remove(&id);

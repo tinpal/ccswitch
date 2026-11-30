@@ -2,7 +2,7 @@ use super::LoginProvider;
 use std::{
     ffi::OsString,
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     thread,
     time::{Duration, Instant},
@@ -55,22 +55,12 @@ fn check_profile_policy() -> Result<(), String> {
 
 // Only the foreground document for this one user-initiated navigation is eligible.
 // No callbacks, cookies, browser debugging ports or third-party pages are used.
-pub(super) fn open(
-    chrome: PathBuf,
-    account_id: i64,
-    provider: LoginProvider,
-) -> Result<(), String> {
+fn launch(chrome: &Path, profile: &str, url: &str) -> Result<(), String> {
     check_profile_policy()?;
-    let profile_dir = super::local_dir()?
-        .join("chrome-profiles")
-        .join(account_id.to_string());
+    let profile_dir = super::local_dir()?.join("chrome-profiles").join(profile);
     fs::create_dir_all(&profile_dir).map_err(|e| format!("创建账号专用 Chrome 目录失败：{e}"))?;
     let mut data_arg = OsString::from("--user-data-dir=");
     data_arg.push(&profile_dir);
-    let url = format!(
-        "https://agentrouter.org/login?ccswitch_login={}",
-        uuid::Uuid::new_v4()
-    );
     Command::new(chrome)
         .arg(data_arg)
         .args([
@@ -79,34 +69,59 @@ pub(super) fn open(
             "--force-renderer-accessibility",
             "--new-window",
         ])
-        .arg(&url)
+        .arg(url)
         .spawn()
         .map_err(|e| format!("打开账号专用 Chrome 失败：{e}"))?;
+    Ok(())
+}
+
+pub(super) fn open_personal(chrome: &Path, profile: &str) -> Result<(), String> {
+    launch(chrome, profile, "https://agentrouter.org/console/personal")
+}
+
+pub(super) fn open(chrome: PathBuf, profile: &str, provider: LoginProvider) -> Result<(), String> {
+    let url = format!(
+        "https://agentrouter.org/login?ccswitch_login={}",
+        uuid::Uuid::new_v4()
+    );
+    launch(&chrome, profile, &url)?;
+    with_automation(|automation| choose_provider(automation, &url, provider))
+}
+
+fn with_automation<T>(work: impl FnOnce(&IUIAutomation) -> Result<T, String>) -> Result<T, String> {
     // SAFETY: All COM objects are created, used and dropped on this same blocking thread.
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
         .ok()
-        .map_err(|e| format!("Chrome 已打开，请在官网选择登录方式（{e}）"))?;
-    let result = choose_provider(&url, provider);
+        .map_err(|e| format!("Chrome 已打开，辅助功能不可用（{e}）"))?;
+    let result =
+        unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+            .map_err(|_| "Chrome 已打开，无法访问该窗口".to_owned())
+            .and_then(|automation| work(&automation));
     unsafe { CoUninitialize() };
     result
 }
 
-fn choose_provider(url: &str, provider: LoginProvider) -> Result<(), String> {
-    let automation: IUIAutomation =
-        unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
-            .map_err(|_| "Chrome 已打开，请在官网选择登录方式")?;
+fn foreground_chrome() -> Option<HWND> {
+    let hwnd = unsafe { GetForegroundWindow() };
+    let mut class_name = [0; 80];
+    let len = unsafe { GetClassNameW(hwnd, &mut class_name) };
+    (len > 0
+        && class_name[..len as usize]
+            .iter()
+            .copied()
+            .eq("Chrome_WidgetWin_1".encode_utf16()))
+    .then_some(hwnd)
+}
+
+fn choose_provider(
+    automation: &IUIAutomation,
+    url: &str,
+    provider: LoginProvider,
+) -> Result<(), String> {
     let timeout = Instant::now() + Duration::from_secs(25);
     while Instant::now() < timeout {
-        let hwnd = unsafe { GetForegroundWindow() };
-        let mut class_name = [0; 80];
-        let len = unsafe { GetClassNameW(hwnd, &mut class_name) };
-        if len > 0
-            && class_name[..len as usize]
-                .iter()
-                .copied()
-                .eq("Chrome_WidgetWin_1".encode_utf16())
-        {
-            if let Ok(Some(button)) = login_button(&automation, hwnd, url, provider) {
+        if let Some(hwnd) = foreground_chrome() {
+            if let Ok(Some(button)) = login_button(automation, hwnd, url, provider) {
                 // Invoke at most once even if the accessibility provider fails mid-navigation.
                 return unsafe { button.Invoke() }
                     .map_err(|_| "Chrome 已打开，请在官网确认登录方式".to_owned());
@@ -122,6 +137,68 @@ fn control_type(
     id: UIA_CONTROLTYPE_ID,
 ) -> WinResult<IUIAutomationCondition> {
     unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(id.0)) }
+}
+
+// Read only the public account ID label in a freshly navigated personal page.
+pub(super) fn account_id(chrome: &Path, ticket: uuid::Uuid) -> Result<i64, String> {
+    let url = format!(
+        "https://agentrouter.org/console/personal?ccswitch_connect={}",
+        uuid::Uuid::new_v4()
+    );
+    launch(chrome, &ticket.to_string(), &url)?;
+    with_automation(|automation| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            if let Some(hwnd) = foreground_chrome() {
+                if let Ok(Some(id)) = personal_page_id(automation, hwnd, &url) {
+                    return Ok(id);
+                }
+            }
+            thread::sleep(Duration::from_millis(350));
+        }
+        Err("未识别到个人设置页的 ID。请回到 CC Switch 填入该窗口显示的用户 ID 后重试。".into())
+    })
+}
+
+fn personal_page_id(automation: &IUIAutomation, hwnd: HWND, url: &str) -> WinResult<Option<i64>> {
+    unsafe {
+        let window = automation.ElementFromHandle(hwnd)?;
+        let doc = window.FindFirst(
+            TreeScope_Descendants,
+            &control_type(automation, UIA_DocumentControlTypeId)?,
+        )?;
+        if !at_login_url(automation, &window, &doc, url)? {
+            return Ok(None);
+        }
+        let label = automation.CreatePropertyConditionEx(
+            UIA_NamePropertyId,
+            &VARIANT::from("ID:"),
+            PropertyConditionFlags_MatchSubstring,
+        )?;
+        let condition = automation
+            .CreateAndCondition(&label, &control_type(automation, UIA_TextControlTypeId)?)?;
+        let labels = doc.FindAll(TreeScope_Descendants, &condition)?;
+        let mut found = None;
+        for i in 0..labels.Length()? {
+            let element = labels.GetElement(i)?;
+            let text = element.CurrentName()?.to_string();
+            if let Some(id) = text
+                .trim()
+                .strip_prefix("ID:")
+                .and_then(|s| s.trim().parse::<i64>().ok())
+                .filter(|id| *id > 0)
+            {
+                if found.is_some_and(|previous| previous != id) {
+                    return Ok(None);
+                }
+                found = Some(id);
+            }
+        }
+        if GetForegroundWindow() != hwnd || !at_login_url(automation, &window, &doc, url)? {
+            return Ok(None);
+        }
+        Ok(found)
+    }
 }
 
 fn value(element: &IUIAutomationElement) -> Option<String> {

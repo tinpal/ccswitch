@@ -1581,6 +1581,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             agentrouter::agentrouter_accounts,
             agentrouter::agentrouter_login,
+            agentrouter::agentrouter_finish_login,
             agentrouter::agentrouter_start_claim_login,
             agentrouter::agentrouter_manage,
             commands::get_providers,

@@ -17,6 +17,7 @@ interface Account {
 }
 interface State {
   accounts: Record<string, Account>;
+  pending_chrome?: string;
   named_logins: Partial<Record<string, LoginProvider>>;
   active: number | null;
   threshold: number;
@@ -76,6 +77,93 @@ const money = (value: number) =>
 const load = () => invoke<State>("agentrouter_accounts");
 const small = "h-control-sm px-2";
 
+function ConnectChromeAccount({
+  ticket,
+  busy,
+  run,
+  connected,
+}: {
+  ticket: string;
+  busy: boolean;
+  run: (work: () => Promise<void>) => Promise<void>;
+  connected: (id: number) => void;
+}) {
+  const [token, setToken] = useState("");
+  const [id, setId] = useState("");
+  const [needId, setNeedId] = useState(false);
+  const finish = (value: string) =>
+    run(async () => {
+      if (needId && !validId(id.trim()))
+        throw Error("请填写该 Chrome 窗口显示的用户 ID");
+      try {
+        const accountId = await invoke<number>("agentrouter_finish_login", {
+          ticket,
+          token: value.trim(),
+          id: needId ? Number(id.trim()) : null,
+        });
+        setToken("");
+        connected(accountId);
+      } catch (e) {
+        setNeedId(true);
+        throw e;
+      }
+    });
+  return (
+    <div className="space-y-2 rounded-control border border-border p-3">
+      <p className="text-caption text-fg-2">
+        在刚打开的 Chrome 中登录，进入「个人设置 →
+        安全设置」。将官网复制的系统访问令牌粘贴到下方，即可核对账号并关联这个窗口。官网重新生成令牌会替换旧令牌。
+      </p>
+      {needId && (
+        <Input
+          aria-label="个人设置页的用户 ID"
+          placeholder="个人设置页显示的用户 ID"
+          value={id}
+          inputMode="numeric"
+          onChange={(e) => setId(e.target.value)}
+        />
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="password"
+          aria-label="系统访问令牌"
+          placeholder="粘贴系统访问令牌，自动导入"
+          autoComplete="off"
+          className="min-w-44 flex-1"
+          value={token}
+          disabled={busy}
+          onChange={(e) => setToken(e.target.value)}
+          onPaste={(e) => {
+            const value = e.clipboardData.getData("text").trim();
+            if (!value) return;
+            e.preventDefault();
+            setToken(value);
+            if (!needId || validId(id.trim())) void finish(value);
+          }}
+        />
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy || !token.trim() || (needId && !validId(id.trim()))}
+          onClick={() => void finish(token)}
+        >
+          核对并关联
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="quiet"
+          disabled={busy}
+          title="下次新账号登录将使用新的 Chrome 资料"
+          onClick={() => void run(() => manage("abandon_login", { ticket }))}
+        >
+          放弃关联
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function AgentRouterAccounts() {
   const query = useQuery({
     queryKey: ["agentrouter-accounts"],
@@ -83,6 +171,7 @@ export function AgentRouterAccounts() {
     refetchInterval: 15000,
   });
   const [showImport, setShowImport] = useState(false);
+  const [chromeAccount, setChromeAccount] = useState("");
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -161,15 +250,41 @@ export function AgentRouterAccounts() {
     <section className="space-y-3 rounded-lg border border-border bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="mr-auto font-semibold">AgentRouter</h3>
+        {accounts.length > 0 && (
+          <select
+            className={fieldClass + " h-control-sm !w-auto max-w-48"}
+            value={chromeAccount}
+            disabled={busy}
+            aria-label="Chrome 登录账号"
+            onChange={(e) => setChromeAccount(e.target.value)}
+          >
+            <option value="">
+              {state?.pending_chrome ? "新账号（待关联）" : "新账号"}
+            </option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} (#{a.id})
+              </option>
+            ))}
+          </select>
+        )}
         <Button
           type="button"
           size="sm"
           variant="neutral"
-          onClick={() => {
-            setShowImport(true);
-            setNotice("");
-            void invoke("agentrouter_login").catch((e) => setNotice(String(e)));
-          }}
+          disabled={busy || !state}
+          onClick={() =>
+            void run(async () => {
+              const id = chromeAccount ? Number(chromeAccount) : null;
+              await invoke("agentrouter_login", { id });
+              setShowImport(false);
+              refreshOnReturn.current = id;
+              if (id !== null)
+                setNotice(
+                  "已打开此账号的专用 Chrome，领取时将复用同一份登录资料。",
+                );
+            })
+          }
         >
           用 Chrome 登录
         </Button>
@@ -207,6 +322,20 @@ export function AgentRouterAccounts() {
           刷新全部余额
         </Button>
       </div>
+      {state?.pending_chrome && !chromeAccount && !showImport && (
+        <ConnectChromeAccount
+          key={state.pending_chrome}
+          ticket={state.pending_chrome}
+          busy={busy}
+          run={run}
+          connected={(id) => {
+            setChromeAccount(String(id));
+            setNotice(
+              `账号 #${id} 已导入，领取时会复用刚才登录的 Chrome 资料。`,
+            );
+          }}
+        />
+      )}
       {showImport && (
         <div className="space-y-2">
           <p className="text-caption text-fg-2">
