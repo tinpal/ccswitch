@@ -11,11 +11,27 @@ use tokio::sync::Mutex;
 #[cfg(windows)]
 mod chrome_login;
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LoginProvider {
     Github,
     Linuxdo,
+}
+
+impl LoginProvider {
+    fn from_account_name(name: &str) -> Option<Self> {
+        let (prefix, suffix) = name.trim().split_once('_')?;
+        if suffix.is_empty() {
+            return None;
+        }
+        if prefix.eq_ignore_ascii_case("github") {
+            Some(Self::Github)
+        } else if prefix.eq_ignore_ascii_case("linuxdo") {
+            Some(Self::Linuxdo)
+        } else {
+            None
+        }
+    }
 }
 
 pub const ACTIVE_KEY: &str = "ccswitch-agentrouter-active";
@@ -238,10 +254,26 @@ fn main_window(window: &tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Serialize)]
+pub struct AccountList {
+    #[serde(flatten)]
+    state: Accounts,
+    named_logins: BTreeMap<i64, LoginProvider>,
+}
+
 #[tauri::command]
-pub async fn agentrouter_accounts(window: tauri::WebviewWindow) -> Result<Accounts, String> {
+pub async fn agentrouter_accounts(window: tauri::WebviewWindow) -> Result<AccountList, String> {
     main_window(&window)?;
-    read()
+    let state = read()?;
+    let named_logins = state
+        .accounts
+        .values()
+        .filter_map(|a| LoginProvider::from_account_name(&a.name).map(|login| (a.id, login)))
+        .collect();
+    Ok(AccountList {
+        state,
+        named_logins,
+    })
 }
 
 #[cfg(windows)]
@@ -301,7 +333,7 @@ pub async fn agentrouter_login(window: tauri::WebviewWindow) -> Result<(), Strin
 pub async fn agentrouter_start_claim_login(
     window: tauri::WebviewWindow,
     id: i64,
-    login: LoginProvider,
+    login: Option<LoginProvider>,
 ) -> Result<(), String> {
     main_window(&window)?;
     #[cfg(windows)]
@@ -309,12 +341,20 @@ pub async fn agentrouter_start_claim_login(
         static LOGIN: Mutex<()> = Mutex::const_new(());
         let _one_click = LOGIN.try_lock().map_err(|_| "已有登录窗口正在打开")?;
         let chrome = installed_chrome().ok_or("找不到本机 Google Chrome")?;
-        {
+        let login = {
             let _lock = CACHE.lock().await;
             let mut state = read()?;
-            state.accounts.get_mut(&id).ok_or("账号已移除")?.login = Some(login);
-            save(&state)?;
-        }
+            let account = state.accounts.get_mut(&id).ok_or("账号已移除")?;
+            let resolved = LoginProvider::from_account_name(&account.name)
+                .or(login)
+                .or(account.login)
+                .ok_or("请为此账号选择 GitHub 或 LinuxDO")?;
+            if account.login != Some(resolved) {
+                account.login = Some(resolved);
+                save(&state)?;
+            }
+            resolved
+        };
         return tauri::async_runtime::spawn_blocking(move || chrome_login::open(chrome, id, login))
             .await
             .map_err(|e| format!("打开 Chrome 登录窗口失败：{e}"))?;

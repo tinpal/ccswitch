@@ -17,6 +17,7 @@ interface Account {
 }
 interface State {
   accounts: Record<string, Account>;
+  named_logins: Partial<Record<string, LoginProvider>>;
   active: number | null;
   threshold: number;
 }
@@ -137,7 +138,14 @@ export function AgentRouterAccounts() {
     setKeys([]);
     setKeys(await manage<Key[]>("keys", { id }));
   };
-  const accounts = Object.values(state?.accounts ?? {});
+  const accounts = Object.values(state?.accounts ?? {}).map((account) => {
+    const namedLogin = state?.named_logins[account.id];
+    return {
+      ...account,
+      namedLogin,
+      claimLogin: namedLogin ?? loginChoices[account.id] ?? account.login,
+    };
+  });
   const refresh = async (rows: Account[]) => {
     const failed: string[] = [];
     for (const { id, name } of rows) {
@@ -287,8 +295,8 @@ export function AgentRouterAccounts() {
       )}
       {accounts.length > 0 && (
         <p className="text-caption text-fg-2">
-          首次领取时，选择登录方式，并在该账号的专用 Chrome
-          窗口登录。以后会复用此窗口的账号资料，授权完成后切回即可刷新余额。
+          点击「领取」会打开该账号的专用 Chrome 窗口，按账号名前缀选择 GitHub 或
+          LinuxDO。授权后切回即可刷新余额。
         </p>
       )}
       {accounts.length > 0 && (
@@ -316,29 +324,31 @@ export function AgentRouterAccounts() {
               <span className="text-danger">余额不足</span>
             )}
             <div className="ml-auto flex flex-wrap gap-1">
-              <select
-                className={fieldClass + " h-control-sm w-auto"}
-                aria-label={`${a.name} 的领取登录方式`}
-                disabled={busy}
-                value={loginChoices[a.id] ?? a.login ?? ""}
-                onChange={(e) =>
-                  setLoginChoices((choices) => ({
-                    ...choices,
-                    [a.id]: e.target.value as LoginProvider,
-                  }))
-                }
-              >
-                <option value="" disabled>
-                  登录方式
-                </option>
-                <option value="github">GitHub</option>
-                <option value="linuxdo">LinuxDO</option>
-              </select>
+              {!a.namedLogin && (
+                <select
+                  className={fieldClass + " h-control-sm w-auto"}
+                  aria-label={`${a.name} 的领取登录方式`}
+                  disabled={busy}
+                  value={a.claimLogin ?? ""}
+                  onChange={(e) =>
+                    setLoginChoices((choices) => ({
+                      ...choices,
+                      [a.id]: e.target.value as LoginProvider,
+                    }))
+                  }
+                >
+                  <option value="" disabled>
+                    登录方式
+                  </option>
+                  <option value="github">GitHub</option>
+                  <option value="linuxdo">LinuxDO</option>
+                </select>
+              )}
               <Button
                 type="button"
                 size="sm"
                 variant="neutral"
-                disabled={busy || !(loginChoices[a.id] ?? a.login)}
+                disabled={busy || !a.claimLogin}
                 title="在此账号的专用 Chrome 窗口中登录领取"
                 onClick={() =>
                   void run(async () => {
@@ -347,7 +357,7 @@ export function AgentRouterAccounts() {
                     try {
                       await invoke("agentrouter_start_claim_login", {
                         id: a.id,
-                        login: loginChoices[a.id] ?? a.login,
+                        login: a.namedLogin ? null : a.claimLogin,
                       });
                       setNotice(
                         `已在 ${a.name} 的专用 Chrome 中选择登录方式。如第三方要求授权，请在该窗口确认。到账结果以官网提示为准。`,
