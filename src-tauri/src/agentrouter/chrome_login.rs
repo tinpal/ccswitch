@@ -247,16 +247,25 @@ fn at_login_url(
     }
 }
 
+fn matches_provider_button(provider: LoginProvider, label: &str) -> bool {
+    let label: String = label.chars().filter(|c| !c.is_whitespace()).collect();
+    // Chrome may include the site's GitHub icon alt text in the button name.
+    let (caption, names) = match provider {
+        LoginProvider::Github => (
+            label.strip_prefix("github_logo").unwrap_or(&label),
+            ["使用GitHub继续", "ContinuewithGitHub"],
+        ),
+        LoginProvider::Linuxdo => (label.as_str(), ["使用LinuxDO继续", "ContinuewithLinuxDO"]),
+    };
+    names.iter().any(|name| name.eq_ignore_ascii_case(caption))
+}
+
 fn login_button(
     automation: &IUIAutomation,
     hwnd: HWND,
     url: &str,
     provider: LoginProvider,
 ) -> WinResult<Option<IUIAutomationInvokePattern>> {
-    let names = match provider {
-        LoginProvider::Github => ["使用GitHub继续", "ContinuewithGitHub"],
-        LoginProvider::Linuxdo => ["使用LinuxDO继续", "ContinuewithLinuxDO"],
-    };
     unsafe {
         let window = automation.ElementFromHandle(hwnd)?;
         let doc = window.FindFirst(
@@ -273,8 +282,7 @@ fn login_button(
         for index in 0..buttons.Length()? {
             let button = buttons.GetElement(index)?;
             let label = button.CurrentName()?.to_string();
-            let normalized: String = label.chars().filter(|c| !c.is_whitespace()).collect();
-            if !names.iter().any(|n| n.eq_ignore_ascii_case(&normalized))
+            if !matches_provider_button(provider, &label)
                 || !button.CurrentIsEnabled()?.as_bool()
                 || button.CurrentIsOffscreen()?.as_bool()
             {
