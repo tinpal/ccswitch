@@ -1,0 +1,525 @@
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { invoke } from "@tauri-apps/api/core";
+import { Button } from "@/components/ui/button";
+import { Input, fieldClass } from "@/components/ui/input";
+import { settingsApi } from "@/lib/api";
+import { toast } from "@/lib/toast";
+
+interface Account {
+  id: number;
+  name: string;
+  balance: number;
+  updated: number;
+  key_id: number | null;
+}
+interface State {
+  accounts: Record<string, Account>;
+  active: number | null;
+  threshold: number;
+}
+interface Key {
+  id: number;
+  name: string;
+  status: number;
+  expired_time: number;
+  unlimited_quota: boolean;
+}
+
+function manage<T = void>(type: string, args: Record<string, unknown>) {
+  return invoke<T>("agentrouter_manage", { action: { type, ...args } });
+}
+function validId(value: string) {
+  return (
+    /^\d+$/.test(value) &&
+    Number.isSafeInteger(Number(value)) &&
+    Number(value) > 0
+  );
+}
+function imports(raw: string): Array<{ id: number; token: string }> {
+  const input = raw.trim();
+  if (!input) throw Error("请填写要导入的账号。");
+  const rows: unknown = input.startsWith("[")
+    ? JSON.parse(input)
+    : input
+        .split(/\r?\n/)
+        .filter((line) => line.trim())
+        .map((line) => {
+          const [id, token, ...extra] = line.trim().split(/\s*[,，\t]\s*/);
+          if (extra.length) throw Error("每行需要两列：用户 ID、系统令牌。");
+          return { id, token };
+        });
+  if (!Array.isArray(rows) || !rows.length) throw Error("请提供账号列表。");
+  const seen = new Set<number>();
+  return rows.map((row, index) => {
+    if (
+      !row ||
+      !validId(String(row.id)) ||
+      typeof row.token !== "string" ||
+      !row.token.trim()
+    )
+      throw Error(`第 ${index + 1} 行缺少有效的用户 ID 或系统令牌。`);
+    const id = Number(row.id);
+    if (seen.has(id)) throw Error(`用户 ID ${id} 重复。`);
+    seen.add(id);
+    return { id, token: row.token.trim() };
+  });
+}
+const money = (value: number) =>
+  value.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  });
+const load = () => invoke<State>("agentrouter_accounts");
+const small = "h-control-sm px-2";
+
+export function AgentRouterAccounts() {
+  const query = useQuery({
+    queryKey: ["agentrouter-accounts"],
+    queryFn: load,
+    refetchInterval: 15000,
+  });
+  const [showImport, setShowImport] = useState(false);
+  const [raw, setRaw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [threshold, setThreshold] = useState("");
+  const [open, setOpen] = useState<number | null>(null);
+  const [keys, setKeys] = useState<Key[]>([]);
+  const [secret, setSecret] = useState<{ id: number; text: string } | null>(
+    null,
+  );
+  const [name, setName] = useState("");
+  const [confirm, setConfirm] = useState<{
+    type: "delete" | "remove";
+    id: number;
+    key_id?: number;
+    label: string;
+  } | null>(null);
+  const state = query.data;
+  useEffect(() => {
+    if (state) setThreshold(String(state.threshold));
+  }, [state?.threshold]);
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setNotice("");
+    try {
+      await work();
+    } catch (error) {
+      setNotice(String(error));
+    } finally {
+      await query.refetch();
+      setBusy(false);
+    }
+  };
+  const reloadKeys = async (id: number) => {
+    setSecret(null);
+    setKeys([]);
+    setKeys(await manage<Key[]>("keys", { id }));
+  };
+  const accounts = Object.values(state?.accounts ?? {});
+  const refresh = async (rows: Account[]) => {
+    const failed: string[] = [];
+    for (const { id, name } of rows) {
+      try {
+        await manage("refresh", { id });
+      } catch (e) {
+        failed.push(`${name} (#${id})：${String(e)}`);
+      }
+    }
+    if (failed.length) setNotice(failed.join("\n"));
+  };
+  return (
+    <section className="space-y-3 rounded-lg border border-border bg-surface p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="mr-auto font-semibold">AgentRouter</h3>
+        <Button
+          type="button"
+          size="sm"
+          variant="neutral"
+          onClick={() => {
+            setShowImport(true);
+            void invoke("agentrouter_login").catch((e) => setNotice(String(e)));
+          }}
+        >
+          登录账号
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="neutral"
+          onClick={() =>
+            void settingsApi
+              .openExternal("https://agentrouter.org/console/personal")
+              .catch((e) => setNotice(String(e)))
+          }
+        >
+          用浏览器打开官网
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="neutral"
+          disabled={busy}
+          onClick={() => {
+            setShowImport(!showImport);
+            setRaw("");
+          }}
+        >
+          导入账号
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="neutral"
+          disabled={busy || !accounts.length}
+          onClick={() => void run(() => refresh(accounts))}
+        >
+          刷新全部余额
+        </Button>
+      </div>
+      {showImport && (
+        <div className="space-y-2">
+          <p className="text-caption text-fg-2">
+            在官网用 GitHub 或 LinuxDO 登录，从个人设置复制用户 ID
+            和系统令牌。每行输入「用户 ID,系统令牌」，也可粘贴含 id、token 的
+            JSON 数组。
+          </p>
+          <textarea
+            aria-label="待导入账号"
+            className={fieldClass + " py-2"}
+            rows={3}
+            spellCheck={false}
+            autoComplete="off"
+            value={raw}
+            onChange={(e) => setRaw(e.target.value)}
+          />
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || !raw.trim()}
+            onClick={() =>
+              void run(async () => {
+                const rows = imports(raw);
+                const failed = [];
+                const retryRows = [];
+                for (const row of rows) {
+                  try {
+                    await manage("import", row);
+                  } catch (e) {
+                    failed.push(`#${row.id}：${String(e)}`);
+                    retryRows.push(row);
+                  }
+                }
+                setRaw(
+                  retryRows.map((row) => `${row.id},${row.token}`).join("\n"),
+                );
+                setShowImport(!!failed.length);
+                setNotice(
+                  [
+                    `已导入 ${rows.length - failed.length} 个账号。`,
+                    ...failed,
+                  ].join("\n"),
+                );
+              })
+            }
+          >
+            导入并核对账号
+          </Button>
+        </div>
+      )}
+      {state && (
+        <div className="flex flex-wrap items-center gap-2 text-body">
+          <label htmlFor="agentrouter-threshold">账号余额阈值（$）</label>
+          <Input
+            id="agentrouter-threshold"
+            type="number"
+            min="0"
+            step="any"
+            className="w-24"
+            value={threshold}
+            onChange={(e) => setThreshold(e.target.value)}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="neutral"
+            disabled={
+              busy ||
+              !threshold.trim() ||
+              !Number.isFinite(Number(threshold)) ||
+              Number(threshold) < 0 ||
+              Number(threshold) === state.threshold
+            }
+            onClick={() =>
+              void run(() => manage("threshold", { value: Number(threshold) }))
+            }
+          >
+            保存阈值
+          </Button>
+        </div>
+      )}
+      {state && accounts.length === 0 && (
+        <p className="text-caption text-fg-2">
+          导入账号后可查看余额，并选择供 Codex 聚合模式使用的账号和 Key。
+        </p>
+      )}
+      {accounts.length > 0 && (
+        <p className="text-caption text-fg-2">
+          每个账号绑定一把 Key 后即可参与调度。当前账号余额不足时，按用户 ID
+          顺序选择余额达标的候选账号。请求期间最多缓存 15 秒。
+        </p>
+      )}
+      {accounts.map((a) => (
+        <div
+          className="space-y-2 rounded-control border border-border p-3"
+          key={a.id}
+        >
+          <div className="flex flex-wrap items-center gap-2 text-body">
+            <strong>{a.name}</strong>
+            <span className="text-fg-2">#{a.id}</span>
+            {state?.active === a.id && <span>当前账号</span>}
+            {a.key_id != null && state?.active !== a.id && (
+              <span>候选账号</span>
+            )}
+            <span title={new Date(a.updated * 1000).toLocaleString()}>
+              $ {money(a.balance)}
+            </span>
+            {state && (a.balance < state.threshold || a.balance <= 0) && (
+              <span className="text-danger">余额不足</span>
+            )}
+            <div className="ml-auto flex flex-wrap gap-1">
+              <Button
+                type="button"
+                variant="quiet"
+                size="sm"
+                disabled={busy}
+                onClick={() => void run(() => refresh([a]))}
+              >
+                刷新
+              </Button>
+              <Button
+                type="button"
+                variant="quiet"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    setName("");
+                    setSecret(null);
+                    setKeys([]);
+                    setConfirm(null);
+                    if (open === a.id) {
+                      setOpen(null);
+                      return;
+                    }
+                    setOpen(a.id);
+                    await reloadKeys(a.id);
+                  })
+                }
+              >
+                {open === a.id ? "收起" : "管理 Key"}
+              </Button>
+              {a.key_id != null && state?.active !== a.id && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() =>
+                      manage("select", { id: a.id, key_id: a.key_id }),
+                    )
+                  }
+                >
+                  切到此账号
+                </Button>
+              )}
+              {a.key_id != null && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="quiet"
+                  disabled={busy}
+                  onClick={() => void run(() => manage("unbind", { id: a.id }))}
+                >
+                  退出调度
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="quiet"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  setConfirm({ type: "remove", id: a.id, label: a.name })
+                }
+              >
+                移除
+              </Button>
+            </div>
+          </div>
+          {open === a.id && (
+            <div className="space-y-2 border-t border-border pt-2">
+              {keys.map((k) => (
+                <div
+                  key={k.id}
+                  className="flex flex-wrap items-center gap-2 text-caption"
+                >
+                  <span className="mr-auto">
+                    {k.name} · {k.status === 1 ? "已启用" : "已停用"} ·{" "}
+                    {k.unlimited_quota ? "无限额度" : "有限额度"}
+                    {k.expired_time === -1 ? " · 永不过期" : ""}
+                    {a.key_id === k.id ? " · 已绑定" : ""}
+                  </span>
+                  <Button
+                    type="button"
+                    className={small}
+                    size="sm"
+                    variant="quiet"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        setSecret(
+                          secret?.id === k.id
+                            ? null
+                            : {
+                                id: k.id,
+                                text: await manage<string>("reveal", {
+                                  id: a.id,
+                                  key_id: k.id,
+                                }),
+                              },
+                        );
+                      })
+                    }
+                  >
+                    {secret?.id === k.id ? "隐藏" : "显示"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="quiet"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        const key = await manage<string>("reveal", {
+                          id: a.id,
+                          key_id: k.id,
+                        });
+                        await navigator.clipboard.writeText(key);
+                        toast.success("已复制 API Key");
+                      })
+                    }
+                  >
+                    复制
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="neutral"
+                    disabled={busy || k.status !== 1}
+                    onClick={() =>
+                      void run(() => manage("bind", { id: a.id, key_id: k.id }))
+                    }
+                  >
+                    绑定此 Key 参与调度
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="quiet"
+                    disabled={busy}
+                    onClick={() =>
+                      setConfirm({
+                        type: "delete",
+                        id: a.id,
+                        key_id: k.id,
+                        label: k.name,
+                      })
+                    }
+                  >
+                    删除
+                  </Button>
+                  {secret?.id === k.id && (
+                    <code className="w-full break-all select-all">
+                      {secret.text}
+                    </code>
+                  )}
+                </div>
+              ))}
+              <div className="flex items-center gap-2">
+                <Input
+                  maxLength={30}
+                  value={name}
+                  placeholder="新 Key 名称"
+                  aria-label="新 Key 名称"
+                  onChange={(e) => setName(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy || !name.trim()}
+                  onClick={() =>
+                    void run(async () => {
+                      await manage("create", { id: a.id, name });
+                      setName("");
+                      toast.success("已创建 Key");
+                      await reloadKeys(a.id);
+                    })
+                  }
+                >
+                  新建 Key
+                </Button>
+              </div>
+              <p className="text-caption text-fg-2">
+                新 Key 默认无限额度、永不过期，模型和 IP 均不设限。
+              </p>
+            </div>
+          )}
+        </div>
+      ))}
+      {confirm && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 text-body"
+        >
+          {confirm.type === "delete"
+            ? `从官网永久删除 Key「${confirm.label}」？`
+            : `从本机移除账号「${confirm.label}」？`}
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                const c = confirm;
+                setConfirm(null);
+                await manage(c.type, { id: c.id, key_id: c.key_id });
+                setSecret(null);
+                if (c.type === "delete" && open === c.id)
+                  await reloadKeys(c.id);
+                if (c.type === "remove" && open === c.id) setOpen(null);
+              })
+            }
+          >
+            确认
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="neutral"
+            disabled={busy}
+            onClick={() => setConfirm(null)}
+          >
+            取消
+          </Button>
+        </div>
+      )}
+      {(notice || query.error || busy) && (
+        <p role="status" className="whitespace-pre-line text-caption text-fg-2">
+          {busy ? "正在处理…" : notice || String(query.error)}
+        </p>
+      )}
+    </section>
+  );
+}

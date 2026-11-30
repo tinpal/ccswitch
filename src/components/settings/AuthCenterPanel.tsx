@@ -17,6 +17,8 @@ import { AutoQuotaToggle } from "@/components/settings/auth/AutoQuotaToggle";
 import type { AppId } from "@/lib/api/types";
 import { DEFAULT_VISIBLE_APPS, orderAppIds } from "@/config/appConfig";
 import { useSettingsQuery } from "@/lib/query";
+import { isWindows } from "@/lib/platform";
+import { AgentRouterAccounts } from "./auth/AgentRouterAccounts";
 
 interface AuthCenterPanelProps {
   authScrollTarget?: AuthCenterTarget | null;
@@ -80,6 +82,12 @@ interface AuthCard {
 
 /** 没拖过侧栏顺序时按这张表的顺序排；排在同一位置的卡片之间也按它排 */
 const AUTH_CARDS: readonly AuthCard[] = [
+  {
+    target: "agentrouter",
+    apps: ["codex"],
+    render: () => <AgentRouterAccounts />,
+    available: isWindows,
+  },
   {
     target: "claude_official",
     apps: ["claude"],

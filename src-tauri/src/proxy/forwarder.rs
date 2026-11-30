@@ -2572,6 +2572,9 @@ impl RequestForwarder {
         // 精确认证材料。实际日志永远不输出这些值。
         let mut log_secrets: Vec<String> = Vec::new();
         let mut auth_headers = if let Some(mut auth) = adapter.extract_auth(provider) {
+            if auth.api_key == crate::agentrouter::ACTIVE_KEY {
+                auth.api_key = crate::agentrouter::resolve(&url).await.map_err(ProxyError::AuthError)?;
+            }
             // GitHub Copilot 特殊处理：从 CopilotAuthManager 获取真实 token
             if auth.strategy == AuthStrategy::GitHubCopilot {
                 let token = match &auto_route {

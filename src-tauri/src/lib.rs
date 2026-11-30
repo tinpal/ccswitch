@@ -1,3 +1,4 @@
+mod agentrouter;
 mod agy_config;
 #[cfg(all(test, unix))]
 mod agy_smoke_tests;
@@ -539,7 +540,7 @@ pub fn run() {
         // 拦截窗口关闭：根据设置决定是否最小化到托盘
         .on_window_event(|window, event| {
             // 托盘面板自己处理关闭（只隐藏），不走主窗口的「最小化到托盘 / 退出」
-            if window.label() == tray_panel::PANEL_LABEL {
+            if window.label() == tray_panel::PANEL_LABEL || window.label() == agentrouter::LOGIN_WINDOW {
                 return;
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -577,7 +578,7 @@ pub fn run() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(window_state_flags())
-                .with_denylist(&[tray_panel::PANEL_LABEL])
+                .with_denylist(&[tray_panel::PANEL_LABEL, agentrouter::LOGIN_WINDOW])
                 .build(),
         )
         .setup(|app| {
@@ -1577,7 +1578,10 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(agentrouter::exclude_login_window(tauri::generate_handler![
+            agentrouter::agentrouter_accounts,
+            agentrouter::agentrouter_login,
+            agentrouter::agentrouter_manage,
             commands::get_providers,
             commands::get_unreadable_providers,
             commands::get_current_provider,
@@ -1992,7 +1996,7 @@ pub fn run() {
             commands::delete_daily_memory_file,
             commands::search_daily_memory_files,
             commands::open_workspace_directory,
-        ]);
+        ]));
 
     let app = builder
         .build(tauri::generate_context!())

@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { isWindows } from "@/lib/platform";
 import {
   closestCenter,
   DndContext,
@@ -2091,31 +2092,62 @@ export function CodexFormFields({
     </>
   );
 
+  const accountKeyRef = "ccswitch-agentrouter-active";
+  const boundAgentRouter = codexApiKey === accountKeyRef;
+  const canBindAgentRouter =
+    appId === "codex" &&
+    variant === "stack" &&
+    isWindows() &&
+    /^https:\/\/agentrouter\.org(?::443)?(?:\/|$)/i.test(codexBaseUrl.trim());
   const apiKeySection = (
     <>
-      {/* Codex API Key 输入框（托管 OAuth 预设无需 Key） */}
-      {!isCopilotPreset && !isCodexOauthPreset && !isXaiOauthPreset && (
-        <ApiKeySection
-          id="codexApiKey"
-          label="API Key"
-          value={codexApiKey}
-          onChange={onApiKeyChange}
-          category={category}
-          required
-          shouldShowLink={shouldShowApiKeyLink}
-          websiteUrl={websiteUrl}
-          isPartner={isPartner}
-          partnerPromotionKey={partnerPromotionKey}
-          placeholder={{
-            official: t("providerForm.codexOfficialNoApiKey", {
-              defaultValue: "官方供应商无需 API Key",
-            }),
-            thirdParty: t("providerForm.codexApiKeyAutoFill", {
-              defaultValue: "输入 API Key，将自动填充到配置",
-            }),
-          }}
-        />
+      {(canBindAgentRouter || boundAgentRouter) && (
+        <div className="space-y-1 text-body">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={boundAgentRouter}
+              disabled={!boundAgentRouter && !canBindAgentRouter}
+              onChange={(event) =>
+                onApiKeyChange(event.target.checked ? accountKeyRef : "")
+              }
+            />
+            按账号余额自动切换 AgentRouter 账号
+          </label>
+          {boundAgentRouter && (
+            <p className="text-caption text-fg-2">
+              可在「授权中心 → AgentRouter」选择账号和 Key、调整余额阈值。绑定在
+              CC Switch 聚合或路由转发时生效。
+            </p>
+          )}
+        </div>
       )}
+      {/* Codex API Key 输入框（托管 OAuth 预设无需 Key） */}
+      {!boundAgentRouter &&
+        !isCopilotPreset &&
+        !isCodexOauthPreset &&
+        !isXaiOauthPreset && (
+          <ApiKeySection
+            id="codexApiKey"
+            label="API Key"
+            value={codexApiKey}
+            onChange={onApiKeyChange}
+            category={category}
+            required
+            shouldShowLink={shouldShowApiKeyLink}
+            websiteUrl={websiteUrl}
+            isPartner={isPartner}
+            partnerPromotionKey={partnerPromotionKey}
+            placeholder={{
+              official: t("providerForm.codexOfficialNoApiKey", {
+                defaultValue: "官方供应商无需 API Key",
+              }),
+              thirdParty: t("providerForm.codexApiKeyAutoFill", {
+                defaultValue: "输入 API Key，将自动填充到配置",
+              }),
+            }}
+          />
+        )}
     </>
   );
 

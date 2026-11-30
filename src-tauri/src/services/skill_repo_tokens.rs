@@ -356,7 +356,7 @@ mod macos {
 
 /// Windows 凭据管理器：普通凭据，目标名 `cc-switch-skill-repo:<主机>`，用户名是主机。
 #[cfg(windows)]
-mod wincred {
+pub(crate) mod wincred {
     use std::ptr;
 
     use anyhow::{anyhow, Result};

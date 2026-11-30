@@ -1,0 +1,549 @@
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+use tokio::sync::Mutex;
+
+pub const ACTIVE_KEY: &str = "ccswitch-agentrouter-active";
+pub const LOGIN_WINDOW: &str = "agentrouter-login";
+
+pub fn exclude_login_window<R: tauri::Runtime>(
+    dispatch: impl Fn(tauri::ipc::Invoke<R>) -> bool,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool {
+    move |invoke| {
+        if invoke.message.webview_ref().label() == LOGIN_WINDOW {
+            invoke
+                .resolver
+                .reject("App commands are unavailable in the login window");
+            return true;
+        }
+        dispatch(invoke)
+    }
+}
+const SITE: &str = "https://agentrouter.org";
+const LOW: &str = "AgentRouter 账号余额低于阈值。请在授权中心选择另一个账号。";
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Account {
+    id: i64,
+    name: String,
+    balance: f64,
+    updated: i64,
+    key_id: Option<i64>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Accounts {
+    accounts: BTreeMap<i64, Account>,
+    active: Option<i64>,
+    threshold: f64,
+}
+
+struct CachedKey {
+    key: Result<String, String>,
+    until: Instant,
+}
+
+static CACHE: Mutex<Option<CachedKey>> = Mutex::const_new(None);
+
+fn store_path() -> Result<PathBuf, String> {
+    Ok(dirs::data_local_dir()
+        .ok_or("找不到本机数据目录")?
+        .join("com.ccswitch.desktop")
+        .join("agentrouter")
+        .join("accounts.json"))
+}
+
+fn read() -> Result<Accounts, String> {
+    let path = store_path()?;
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Accounts::default()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn save(state: &Accounts) -> Result<(), String> {
+    crate::config::write_json_file_private(&store_path()?, state).map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+fn credential(id: i64, change: Option<Option<&str>>) -> Result<String, String> {
+    use crate::services::skill_repo_tokens::wincred;
+    let target = format!("cc-switch-agentrouter:{id}");
+    match change {
+        Some(Some(token)) => wincred::write(&target, &id.to_string(), token).map(|_| String::new()),
+        Some(None) => wincred::delete(&target).map(|_| String::new()),
+        None => wincred::read(&target)
+            .and_then(|v| v.ok_or_else(|| anyhow::anyhow!("请重新导入此账号的系统令牌"))),
+    }
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn credential(_: i64, _: Option<Option<&str>>) -> Result<String, String> {
+    Err("此版本的 AgentRouter 账号管理需要 Windows".into())
+}
+
+#[derive(Deserialize)]
+struct Reply {
+    success: bool,
+    #[serde(default)]
+    data: Value,
+}
+
+async fn api(
+    method: Method,
+    path: &str,
+    account: Option<(i64, &str)>,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    let mut req = crate::proxy::http_client::no_redirect_for_url(SITE)?
+        .request(method, format!("{SITE}{path}"))
+        .timeout(Duration::from_secs(15));
+    if let Some((id, token)) = account {
+        req = req
+            .header("Authorization", token)
+            .header("New-API-User", id.to_string());
+    }
+    if let Some(body) = body {
+        req = req.json(&body);
+    }
+    let response = req
+        .send()
+        .await
+        .map_err(|e| format!("AgentRouter 连接失败：{e}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "AgentRouter HTTP {}，请检查网络和系统令牌权限",
+            response.status()
+        ));
+    }
+    let reply: Reply = response
+        .json()
+        .await
+        .map_err(|_| "AgentRouter 响应格式异常，请在浏览器查看站点状态")?;
+    if !reply.success {
+        return Err("AgentRouter 拒绝了操作，请检查账号、系统令牌和权限".into());
+    }
+    Ok(reply.data)
+}
+
+async fn balance(id: i64, token: &str) -> Result<(String, f64), String> {
+    let (user, status) = tokio::try_join!(
+        api(Method::GET, "/api/user/self", Some((id, token)), None),
+        api(Method::GET, "/api/status", None, None)
+    )?;
+    if user["id"].as_i64() != Some(id) {
+        return Err("系统令牌与用户 ID 不匹配".into());
+    }
+    let unit = status["quota_per_unit"]
+        .as_f64()
+        .filter(|n| *n > 0.)
+        .ok_or("网站缺少额度单位")?;
+    let value = user["quota"].as_f64().ok_or("网站缺少账号余额")? / unit;
+    Ok((
+        user["username"]
+            .as_str()
+            .unwrap_or("AgentRouter")
+            .to_owned(),
+        value,
+    ))
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Key {
+    id: i64,
+    name: String,
+    status: i64,
+    expired_time: i64,
+    unlimited_quota: bool,
+    #[serde(default)]
+    key: String,
+}
+
+impl Key {
+    fn usable(&self) -> bool {
+        self.status == 1
+            && (self.expired_time == -1 || self.expired_time > chrono::Utc::now().timestamp())
+    }
+    fn secret(&self) -> Result<String, String> {
+        let raw = self.key.trim().trim_start_matches("sk-");
+        if raw.is_empty() || raw.contains(['*', '•', '…']) {
+            return Err("站点未返回完整 API Key，可在官网令牌页核对".into());
+        }
+        Ok(format!("sk-{raw}"))
+    }
+}
+
+async fn keys(id: i64, token: &str) -> Result<Vec<Key>, String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for page in 1..=1000 {
+        let data = api(
+            Method::GET,
+            &format!("/api/token/?p={page}&size=100"),
+            Some((id, token)),
+            None,
+        )
+        .await?;
+        let list = data["items"]
+            .as_array()
+            .or_else(|| data.as_array())
+            .ok_or("令牌列表格式异常")?;
+        for item in list {
+            let key: Key = serde_json::from_value(item.clone()).map_err(|_| "令牌字段不完整")?;
+            if !seen.insert(key.id) {
+                return Err("令牌列表在读取时发生变化，请刷新".into());
+            }
+            out.push(key);
+        }
+        if let Some(total) = data["total"].as_u64() {
+            if out.len() as u64 >= total {
+                return Ok(out);
+            }
+            if list.is_empty() {
+                return Err("站点返回的令牌列表不完整".into());
+            }
+        } else if list.len() < 100 {
+            return Ok(out);
+        }
+    }
+    Err("令牌分页超过读取上限".into())
+}
+
+async fn key_by_id(id: i64, token: &str, key_id: i64) -> Result<Key, String> {
+    let value = api(
+        Method::GET,
+        &format!("/api/token/{key_id}"),
+        Some((id, token)),
+        None,
+    )
+    .await?;
+    let key: Key = serde_json::from_value(value).map_err(|_| "站点返回的 Key 详情不完整")?;
+    if key.id != key_id {
+        return Err("站点返回的 Key ID 不一致".into());
+    }
+    Ok(key)
+}
+
+fn main_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("请从 CC Switch 主窗口操作".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn agentrouter_accounts(window: tauri::WebviewWindow) -> Result<Accounts, String> {
+    main_window(&window)?;
+    read()
+}
+
+// The website owns OAuth, its state and the callback. This private window has no
+// app capability and does not read provider cookies or login credentials.
+#[tauri::command]
+pub async fn agentrouter_login(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+    main_window(&window)?;
+    if let Some(open) = app.get_webview_window(LOGIN_WINDOW) {
+        open.show().map_err(|e| e.to_string())?;
+        return open.set_focus().map_err(|e| e.to_string());
+    }
+    fn allowed(url: &url::Url) -> bool {
+        url.scheme() == "https"
+            && url.port_or_known_default() == Some(443)
+            && url.username().is_empty()
+            && url.password().is_none()
+            && matches!(
+                url.host_str(),
+                Some("agentrouter.org" | "github.com" | "connect.linux.do" | "linux.do")
+            )
+    }
+    let handle = app.clone();
+    WebviewWindowBuilder::new(
+        &app,
+        LOGIN_WINDOW,
+        WebviewUrl::External("https://agentrouter.org/console/personal".parse().unwrap()),
+    )
+    .title("AgentRouter · GitHub / LinuxDO")
+    .inner_size(940., 720.)
+    .incognito(true)
+    .disable_drag_drop_handler()
+    .data_directory(
+        app.path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("agentrouter-login"),
+    )
+    .on_navigation(allowed)
+    .on_new_window(move |url, _| {
+        if allowed(&url) {
+            if let Some(login) = handle.get_webview_window(LOGIN_WINDOW) {
+                let _ = login.navigate(url);
+            }
+        }
+        tauri::webview::NewWindowResponse::Deny
+    })
+    .build()
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Action {
+    Import { id: i64, token: String },
+    Refresh { id: i64 },
+    Keys { id: i64 },
+    Reveal { id: i64, key_id: i64 },
+    Create { id: i64, name: String },
+    Delete { id: i64, key_id: i64 },
+    Select { id: i64, key_id: i64 },
+    Bind { id: i64, key_id: i64 },
+    Unbind { id: i64 },
+    Remove { id: i64 },
+    Threshold { value: f64 },
+}
+
+#[tauri::command]
+pub async fn agentrouter_manage(
+    window: tauri::WebviewWindow,
+    action: Action,
+) -> Result<Value, String> {
+    main_window(&window)?;
+    let mut cache = CACHE.lock().await;
+    *cache = None;
+    let mut state = read()?;
+    match action {
+        Action::Threshold { value } => {
+            if !value.is_finite() || value < 0. {
+                return Err("阈值必须是非负数".into());
+            }
+            state.threshold = value;
+        }
+        Action::Import { id, token } => {
+            let token = token.trim();
+            if id <= 0
+                || token.is_empty()
+                || token.len() > 2048
+                || token.chars().any(char::is_whitespace)
+            {
+                return Err("请提供有效的用户 ID 和系统令牌".into());
+            }
+            let (name, balance) = balance(id, token).await?;
+            let key_id = state.accounts.get(&id).and_then(|a| a.key_id);
+            let old = credential(id, None).ok();
+            credential(id, Some(Some(token)))?;
+            state.accounts.insert(
+                id,
+                Account {
+                    id,
+                    name,
+                    balance,
+                    updated: chrono::Utc::now().timestamp(),
+                    key_id,
+                },
+            );
+            if let Err(e) = save(&state) {
+                let _ = credential(id, Some(old.as_deref()));
+                return Err(e);
+            }
+            return Ok(Value::Null);
+        }
+        Action::Remove { id } => {
+            state.accounts.remove(&id);
+            if state.active == Some(id) {
+                state.active = None;
+            }
+            save(&state)?;
+            credential(id, Some(None))?;
+            return Ok(Value::Null);
+        }
+        Action::Unbind { id } => {
+            state.accounts.get_mut(&id).ok_or("账号已移除")?.key_id = None;
+            if state.active == Some(id) {
+                state.active = None;
+            }
+        }
+        op => {
+            let activate = matches!(&op, Action::Select { .. });
+            let id = match &op {
+                Action::Refresh { id }
+                | Action::Keys { id }
+                | Action::Reveal { id, .. }
+                | Action::Create { id, .. }
+                | Action::Delete { id, .. }
+                | Action::Bind { id, .. }
+                | Action::Select { id, .. } => *id,
+                _ => unreachable!(),
+            };
+            let account = state.accounts.get_mut(&id).ok_or("账号已移除")?;
+            let token = credential(id, None)?;
+            match op {
+                Action::Refresh { .. } => {
+                    (account.name, account.balance) = balance(id, &token).await?;
+                    account.updated = chrono::Utc::now().timestamp();
+                }
+                Action::Keys { .. } => {
+                    let mut list = keys(id, &token).await?;
+                    for key in &mut list {
+                        key.key.clear();
+                    }
+                    return serde_json::to_value(list).map_err(|e| e.to_string());
+                }
+                Action::Reveal { key_id, .. } => {
+                    return Ok(json!(key_by_id(id, &token, key_id).await?.secret()?));
+                }
+                Action::Create { name, .. } => {
+                    let name = name.trim();
+                    if name.is_empty() || name.chars().count() > 30 {
+                        return Err("Key 名称需为 1 至 30 个字符".into());
+                    }
+                    api(Method::POST, "/api/token/", Some((id,&token)), Some(json!({
+                        "name":name, "unlimited_quota":true, "remain_quota":0, "expired_time":-1,
+                        "model_limits_enabled":false, "model_limits":"", "allow_ips":""
+                    }))).await?;
+                    return Ok(Value::Null);
+                }
+                Action::Delete { key_id, .. } => {
+                    if key_id <= 0 {
+                        return Err("Key ID 无效".into());
+                    }
+                    api(
+                        Method::DELETE,
+                        &format!("/api/token/{key_id}/"),
+                        Some((id, &token)),
+                        None,
+                    )
+                    .await?;
+                    if account.key_id == Some(key_id) {
+                        account.key_id = None;
+                        if state.active == Some(id) {
+                            state.active = None;
+                        }
+                    }
+                }
+                Action::Select { key_id, .. } | Action::Bind { key_id, .. } => {
+                    let key = key_by_id(id, &token, key_id).await?;
+                    if !key.usable() {
+                        return Err("所选 Key 已停用或过期".into());
+                    }
+                    key.secret()?;
+                    (account.name, account.balance) = balance(id, &token).await?;
+                    account.updated = chrono::Utc::now().timestamp();
+                    if activate && (account.balance < state.threshold || account.balance <= 0.) {
+                        save(&state)?;
+                        return Err(LOW.into());
+                    }
+                    account.key_id = Some(key_id);
+                    if activate
+                        || (state.active.is_none()
+                            && account.balance >= state.threshold
+                            && account.balance > 0.)
+                    {
+                        state.active = Some(id);
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+    save(&state)?;
+    Ok(Value::Null)
+}
+
+pub fn site_url(raw: &str) -> bool {
+    url::Url::parse(raw).is_ok_and(|u| {
+        u.origin().ascii_serialization() == SITE
+            && u.username().is_empty()
+            && u.password().is_none()
+    })
+}
+
+async fn candidate(account: &mut Account, threshold: f64) -> Result<Option<CachedKey>, String> {
+    let id = account.id;
+    let key_id = account.key_id.ok_or("此账号尚未绑定 Key")?;
+    let token = credential(id, None)?;
+    let (name, amount) = balance(id, &token).await?;
+    account.name = name;
+    account.balance = amount;
+    account.updated = chrono::Utc::now().timestamp();
+    if amount <= 0. || amount < threshold {
+        return Ok(None);
+    }
+    let key = key_by_id(id, &token, key_id).await?;
+    if !key.usable() {
+        return Err("已绑定的 Key 已失效，请在授权中心重新绑定".into());
+    }
+    let ttl = if key.expired_time > 0 {
+        (key.expired_time - chrono::Utc::now().timestamp()).clamp(0, 15) as u64
+    } else {
+        15
+    };
+    Ok(Some(CachedKey {
+        key: Ok(key.secret()?),
+        until: Instant::now() + Duration::from_secs(ttl),
+    }))
+}
+
+async fn choose(state: &mut Accounts) -> Result<CachedKey, String> {
+    let mut ids: Vec<_> = state
+        .accounts
+        .values()
+        .filter(|a| a.key_id.is_some())
+        .map(|a| a.id)
+        .collect();
+    // Keep the active account until its own balance crosses the configured limit.
+    // BTreeMap gives eligible replacements a stable order across restarts.
+    ids.sort_by_key(|id| (Some(*id) != state.active, *id));
+    if ids.is_empty() {
+        return Err("请在授权中心为至少一个 AgentRouter 账号绑定 Key".into());
+    }
+    let mut issues = Vec::new();
+    for id in ids {
+        let account = state.accounts.get_mut(&id).ok_or("账号已移除")?;
+        match candidate(account, state.threshold).await {
+            Ok(Some(key)) => {
+                state.active = Some(id);
+                return Ok(key);
+            }
+            Ok(None) => {}
+            // An unknown balance is not a low-balance signal for the active account.
+            Err(e) if Some(id) == state.active => return Err(format!("AgentRouter #{id}：{e}")),
+            Err(e) => issues.push(format!("#{id}：{e}")),
+        }
+    }
+    if issues.is_empty() {
+        Err("调度池所有账号的余额都已耗尽或低于阈值".into())
+    } else {
+        Err(format!("没有可接替的账号。{}", issues.join("；")))
+    }
+}
+
+pub async fn resolve(url: &str) -> Result<String, String> {
+    if !site_url(url) {
+        return Err("AgentRouter 绑定仅可用于官网 HTTPS 地址".into());
+    }
+    let mut cache = CACHE.lock().await;
+    if let Some(hit) = cache.as_ref().filter(|hit| hit.until > Instant::now()) {
+        return hit.key.clone();
+    }
+    let mut state = read()?;
+    let selection = choose(&mut state).await;
+    save(&state)?;
+    let hit = selection.unwrap_or_else(|error| CachedKey {
+        key: Err(error),
+        until: Instant::now() + Duration::from_secs(5),
+    });
+    let result = hit.key.clone();
+    *cache = Some(hit);
+    result
+}

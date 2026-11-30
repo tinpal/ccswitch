@@ -136,6 +136,14 @@ pub async fn fetch_models(
     } else {
         build_models_url_candidates(base_url, is_full_url, models_url_override)?
     };
+    let resolved;
+    let api_key = if api_key == crate::agentrouter::ACTIVE_KEY {
+        if candidates.iter().any(|url| !crate::agentrouter::site_url(url)) {
+            return Err("AgentRouter 模型地址必须位于官网".into());
+        }
+        resolved = crate::agentrouter::resolve(base_url).await?;
+        resolved.as_str()
+    } else { api_key };
     let headers =
         build_model_fetch_headers(api_key, api_format, user_agent.as_ref(), request_headers)?;
     let mut last_err: Option<String> = None;
