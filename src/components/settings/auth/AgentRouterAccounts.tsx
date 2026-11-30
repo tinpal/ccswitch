@@ -425,7 +425,7 @@ export function AgentRouterAccounts() {
       {accounts.length > 0 && (
         <p className="text-caption text-fg-2">
           点击「领取」会打开该账号的专用 Chrome 窗口，按账号名前缀选择 GitHub 或
-          LinuxDO。授权后切回即可刷新余额。
+          LinuxDO。若已登录，在同一标签页手动退出，程序会在两分钟内等待登录页返回并继续选择。授权后切回即可刷新余额。
         </p>
       )}
       {accounts.length > 0 && (
@@ -497,7 +497,7 @@ export function AgentRouterAccounts() {
                   })
                 }
               >
-                {openingAccount === a.id ? "正在打开…" : "领取"}
+                {openingAccount === a.id ? "等待登录…" : "领取"}
               </Button>
               <Button
                 type="button"
