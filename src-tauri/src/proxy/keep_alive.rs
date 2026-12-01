@@ -19,6 +19,7 @@ pub(super) use prompt::test_prompt;
 /// handling by sending a header.
 #[derive(Clone, Debug)]
 pub(super) struct NativeClientRequest {
+    pub background_keep_alive: bool,
     pub use_minimal_prompt: bool,
     pub test_prompt: Option<String>,
 }

@@ -204,6 +204,7 @@ pub(super) async fn request_with_prompt(
             .map_err(|code| ProbeError::new(code, None))?;
     }
     extensions.insert(NativeClientRequest {
+        background_keep_alive: test_prompt.is_none() && session.is_none(),
         use_minimal_prompt,
         test_prompt: test_prompt.map(str::to_owned),
     });

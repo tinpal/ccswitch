@@ -88,3 +88,7 @@ npm 安装的 Claude Code 可直接用于保活。客户端查找保留进程 PA
 - 使用公开仓库的 Gemini OAuth 环境变量接口完成本次构建。此次未运行项目单元测试或发送模型验证请求。
 
 保留原 MIT 许可证与版权声明，详见 [LICENSE](LICENSE)。
+
+- **后台保活会话请求头（4.0.54）**：Codex 与 Claude Code 的后台保活在上游发送前移除 `session-id` 和 `session_id`，包括原生模板、固定模板及供应商自定义头。手动模型检测与正常会话继续保留原有请求头。
+
+- **Claude Code 保活会话请求头（4.0.55）**：后台保活同时移除原始 Claude Code 使用的 `X-Claude-Code-Session-Id`。请求体中的会话元数据保持原样。

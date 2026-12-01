@@ -2815,6 +2815,17 @@ impl RequestForwarder {
             }
         }
 
+        // Background probes must not allocate a new upstream client session on
+        // every retry. Strip both native and fixed-template spellings after
+        // authentication and provider header overrides, for Codex and Claude.
+        if native_template.is_some_and(|request| request.background_keep_alive)
+            && matches!(app_type, AppType::Codex | AppType::Claude)
+        {
+            ordered_headers.remove("session-id");
+            ordered_headers.remove("session_id");
+            ordered_headers.remove("x-claude-code-session-id");
+        }
+
         reject_proxy_placeholder_for_managed_account_upstream(&url, &ordered_headers)?;
 
         // 日志目标 URL 的脱敏分两种情形：
