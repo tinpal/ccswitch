@@ -10,6 +10,48 @@ pub(super) fn extract_error_message(error: &ProxyError) -> Option<String> {
     }
 }
 
+pub(super) fn is_agentrouter_quota_error(error: &ProxyError) -> bool {
+    let ProxyError::UpstreamError {
+        status: 403,
+        body: Some(body),
+    } = error
+    else {
+        return false;
+    };
+    let message = serde_json::from_str::<Value>(body)
+        .ok()
+        .as_ref()
+        .and_then(extract_json_error_message);
+    let message = message
+        .as_deref()
+        .unwrap_or(body)
+        .trim()
+        .to_ascii_lowercase();
+    message
+        .strip_prefix("user quota is not enough")
+        .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with([' ', ',', ':', '.', '(']))
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_agentrouter_user_quota_error_switches_accounts() {
+    let upstream = |status, body: &str| ProxyError::UpstreamError {
+        status,
+        body: Some(body.into()),
+    };
+    let quota = "user quota is not enough (request id: example)";
+    assert!(is_agentrouter_quota_error(&upstream(403, quota)));
+    assert!(is_agentrouter_quota_error(&upstream(
+        403,
+        r#"{"error":{"message":"User quota is not enough, remaining quota: 0"}}"#,
+    )));
+    assert!(!is_agentrouter_quota_error(&upstream(429, quota)));
+    assert!(!is_agentrouter_quota_error(&upstream(
+        403,
+        r#"{"error":{"message":"model access denied"}}"#,
+    )));
+}
+
 pub(super) fn build_retryable_failure_log(
     provider_name: &str,
     attempted_providers: usize,

@@ -20,7 +20,6 @@ interface State {
   pending_chrome?: string;
   named_logins: Partial<Record<string, LoginProvider>>;
   active: number | null;
-  threshold: number;
 }
 interface Key {
   id: number;
@@ -194,7 +193,6 @@ export function AgentRouterAccounts() {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [refetchAccounts]);
-  const [threshold, setThreshold] = useState("");
   const [open, setOpen] = useState<number | null>(null);
   const [keys, setKeys] = useState<Key[]>([]);
   const [secret, setSecret] = useState<{ id: number; text: string } | null>(
@@ -208,9 +206,6 @@ export function AgentRouterAccounts() {
     label: string;
   } | null>(null);
   const state = query.data;
-  useEffect(() => {
-    if (state) setThreshold(String(state.threshold));
-  }, [state?.threshold]);
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setNotice("");
@@ -431,37 +426,6 @@ export function AgentRouterAccounts() {
           </Button>
         </div>
       )}
-      {state && (
-        <div className="flex flex-wrap items-center gap-2 text-body">
-          <label htmlFor="agentrouter-threshold">账号余额阈值（$）</label>
-          <Input
-            id="agentrouter-threshold"
-            type="number"
-            min="0"
-            step="any"
-            className="w-24"
-            value={threshold}
-            onChange={(e) => setThreshold(e.target.value)}
-          />
-          <Button
-            type="button"
-            size="sm"
-            variant="neutral"
-            disabled={
-              busy ||
-              !threshold.trim() ||
-              !Number.isFinite(Number(threshold)) ||
-              Number(threshold) < 0 ||
-              Number(threshold) === state.threshold
-            }
-            onClick={() =>
-              void run(() => manage("threshold", { value: Number(threshold) }))
-            }
-          >
-            保存阈值
-          </Button>
-        </div>
-      )}
       {state && accounts.length === 0 && (
         <p className="text-caption text-fg-2">
           导入账号后可查看余额，并选择供 Codex 聚合模式使用的账号和 Key。
@@ -475,8 +439,8 @@ export function AgentRouterAccounts() {
       )}
       {accounts.length > 0 && (
         <p className="text-caption text-fg-2">
-          每个账号绑定一把 Key 后即可参与调度。当前账号余额不足时，按用户 ID
-          顺序选择余额达标的候选账号。请求期间最多缓存 15 秒。
+          每个账号绑定一把 Key 后即可参与调度。上游返回账号额度不足时，按用户 ID
+          顺序查候选账号的余额，切换后重试当前请求。
         </p>
       )}
       {accounts.map((a) => (
@@ -494,8 +458,8 @@ export function AgentRouterAccounts() {
             <span title={new Date(a.updated * 1000).toLocaleString()}>
               $ {money(a.balance)}
             </span>
-            {state && (a.balance < state.threshold || a.balance <= 0) && (
-              <span className="text-danger">余额不足</span>
+            {a.balance <= 0 && (
+              <span className="text-danger">上次余额为零</span>
             )}
             <div className="ml-auto flex flex-wrap gap-1">
               {!a.namedLogin && (

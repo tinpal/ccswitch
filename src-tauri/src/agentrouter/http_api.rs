@@ -19,13 +19,54 @@ pub(super) async fn api(
     account: Option<(i64, &str)>,
     body: Option<Value>,
 ) -> Result<Value, String> {
-    let mut req = crate::proxy::http_client::no_redirect_for_url(super::SITE)?
+    let client = crate::proxy::http_client::no_redirect_for_url(super::SITE)?;
+    request(client, method, path, account, body).await
+}
+
+#[cfg(windows)]
+pub(super) async fn renew_access_token(id: i64, token: &str) -> Result<String, String> {
+    // The server replaces the old credential even though this endpoint uses GET.
+    let client = crate::proxy::http_client::no_redirect_or_retry()?;
+    let data = request(
+        client,
+        Method::GET,
+        "/api/user/token",
+        Some((id, token)),
+        None,
+    )
+    .await?;
+    replacement_token(data, token)
+}
+
+#[cfg(windows)]
+fn replacement_token(data: Value, old: &str) -> Result<String, String> {
+    match data {
+        Value::String(token)
+            if token != old
+                && !token.starts_with("sk-")
+                && super::validate_token(&token).is_ok() =>
+        {
+            Ok(token)
+        }
+        _ => Err("AgentRouter 未返回有效的新系统访问令牌".into()),
+    }
+}
+
+async fn request(
+    client: reqwest::Client,
+    method: Method,
+    path: &str,
+    account: Option<(i64, &str)>,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    let mut req = client
         .request(method, format!("{}{path}", super::SITE))
         .header(header::ACCEPT, "application/json")
         .header(header::ACCEPT_ENCODING, "identity")
         .timeout(Duration::from_secs(15));
     if let Some((id, token)) = account {
         req = req
+            .header(header::CACHE_CONTROL, "no-cache, no-store")
             .header(header::AUTHORIZATION, token)
             .header("New-API-User", id.to_string());
     }
@@ -122,6 +163,24 @@ fn decode_reply(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[cfg(windows)]
+    #[test]
+    fn renewal_accepts_only_a_new_system_access_token() {
+        let old = "original-system-access-token";
+        assert_eq!(
+            replacement_token(Value::String("rotated-system-access-token".into()), old).unwrap(),
+            "rotated-system-access-token"
+        );
+        for invalid in [
+            Value::Null,
+            Value::String(old.into()),
+            Value::String("sk-model-key".into()),
+            Value::String("not a header value".into()),
+        ] {
+            assert!(replacement_token(invalid, old).is_err());
+        }
+    }
 
     #[test]
     fn verification_html_with_http_200_is_not_a_json_format_error() {

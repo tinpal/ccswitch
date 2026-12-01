@@ -375,6 +375,12 @@ pub(crate) mod wincred {
     }
 
     pub fn read(target: &str) -> Result<Option<String>> {
+        Ok(read_with_last_written(target)?.map(|(value, _)| value))
+    }
+
+    pub fn read_with_last_written(target: &str) -> Result<Option<(String, i64)>> {
+        const FILETIME_TICKS_PER_SECOND: u64 = 10_000_000;
+        const FILETIME_UNIX_EPOCH_OFFSET: i64 = 11_644_473_600;
         let target = wide(target);
         let mut credential: *mut CREDENTIALW = ptr::null_mut();
         // SAFETY: target 以 0 结尾、在调用期间存活；成功时 credential 指向系统分配的结构，下面用完即 CredFree。
@@ -388,7 +394,7 @@ pub(crate) mod wincred {
             return Err(anyhow!("CredReadW 失败（Windows 错误码 {code}）"));
         }
         // SAFETY: CredReadW 成功，credential 非空；blob 长度由系统给出，复制出来后再释放。
-        let bytes = unsafe {
+        let (bytes, last_written) = unsafe {
             let blob = &*credential;
             let bytes = if blob.CredentialBlob.is_null() || blob.CredentialBlobSize == 0 {
                 Vec::new()
@@ -396,11 +402,15 @@ pub(crate) mod wincred {
                 std::slice::from_raw_parts(blob.CredentialBlob, blob.CredentialBlobSize as usize)
                     .to_vec()
             };
+            let ticks = (u64::from(blob.LastWritten.dwHighDateTime) << 32)
+                | u64::from(blob.LastWritten.dwLowDateTime);
+            let last_written =
+                (ticks / FILETIME_TICKS_PER_SECOND) as i64 - FILETIME_UNIX_EPOCH_OFFSET;
             CredFree(credential as *const core::ffi::c_void);
-            bytes
+            (bytes, last_written)
         };
         let value = String::from_utf8(bytes)?;
-        Ok((!value.is_empty()).then_some(value))
+        Ok((!value.is_empty()).then_some((value, last_written)))
     }
 
     pub fn write(target: &str, user: &str, value: &str) -> Result<()> {

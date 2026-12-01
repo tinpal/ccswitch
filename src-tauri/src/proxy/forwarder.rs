@@ -67,7 +67,7 @@ use request_body::*;
 use response_check::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 use tauri::Manager;
 use tokio::sync::RwLock;
 
@@ -1566,52 +1566,84 @@ impl RequestForwarder {
     async fn forward(
         &self,
         attempt: &Attempt<'_>,
-        body: Value,
+        mut body: Value,
         original_body: Option<&ForwardBody>,
         codex_upstream_format_out: &mut Option<CodexUpstreamFormat>,
     ) -> Result<(ProxyResponse, Option<String>, Option<String>), ProxyError> {
         let started = tokio::time::Instant::now();
         // A rectified body cannot be recovered from the original wire bytes.
-        // Keep it only on Copilot paths, which can retry after a 401.
         let rectified_replay = (original_body.is_none()
-            && attempt
+            && (attempt
                 .adapter
-                .extract_base_url(attempt.provider)
-                .is_ok_and(|url| {
-                    is_managed_copilot_request(attempt.app_type, attempt.provider, &url)
-                }))
+                .extract_auth(attempt.provider)
+                .is_some_and(|auth| auth.api_key == crate::agentrouter::ACTIVE_KEY)
+                || attempt
+                    .adapter
+                    .extract_base_url(attempt.provider)
+                    .is_ok_and(|url| {
+                        is_managed_copilot_request(attempt.app_type, attempt.provider, &url)
+                    })))
         .then(|| body.clone());
-        let mut retry_auto = false;
-        let result = self
-            .forward_once(
-                attempt,
-                body,
-                codex_upstream_format_out,
-                started,
-                &mut retry_auto,
-            )
-            .await;
-        if retry_auto {
-            let body = if let Some(original) = original_body {
+        let replay_body = || {
+            if let Some(original) = original_body {
                 let mut replay = original.replay()?;
                 self.prepare_provider_body(&mut replay, attempt.provider);
-                replay
+                Ok(replay)
             } else {
-                rectified_replay.ok_or_else(|| {
-                    ProxyError::Internal("Missing rectified Copilot retry body".into())
-                })?
+                rectified_replay
+                    .clone()
+                    .ok_or_else(|| ProxyError::Internal("Missing rectified retry body".into()))
+            }
+        };
+        let mut agentrouter = None;
+        let mut tried = HashSet::new();
+        loop {
+            let mut retry_auto = false;
+            let result = self
+                .forward_once(
+                    attempt,
+                    body,
+                    codex_upstream_format_out,
+                    started,
+                    &mut retry_auto,
+                    &mut agentrouter,
+                )
+                .await;
+            if retry_auto {
+                log::info!("[Copilot/Auto] Upstream returned 401, retrying with a fresh route");
+                return self
+                    .forward_once(
+                        attempt,
+                        replay_body()?,
+                        codex_upstream_format_out,
+                        started,
+                        &mut false,
+                        &mut agentrouter,
+                    )
+                    .await;
+            }
+            let (Some(route), Err(error)) = (&agentrouter, &result) else {
+                return result;
             };
-            log::info!("[Copilot/Auto] Upstream returned 401, retrying with a fresh route");
-            self.forward_once(
-                attempt,
-                body,
-                codex_upstream_format_out,
-                started,
-                &mut false,
-            )
-            .await
-        } else {
-            result
+            if !is_agentrouter_quota_error(error) || !tried.insert(route.account_id) {
+                return result;
+            }
+            match crate::agentrouter::switch_after_quota(&tried).await {
+                Ok(Some(next)) => {
+                    log::info!(
+                        "AgentRouter #{} 额度不足，使用 #{} 重试",
+                        route.account_id,
+                        next.account_id
+                    );
+                    agentrouter = Some(next);
+                    body = replay_body()?;
+                }
+                Ok(None) => return result,
+                Err(error) => {
+                    log::warn!("AgentRouter 切换账号失败: {error}");
+                    return result;
+                }
+            }
         }
     }
 
@@ -1622,6 +1654,7 @@ impl RequestForwarder {
         codex_upstream_format_out: &mut Option<CodexUpstreamFormat>,
         attempt_started: tokio::time::Instant,
         retry_auto: &mut bool,
+        agentrouter: &mut Option<crate::agentrouter::AccountRoute>,
     ) -> Result<(ProxyResponse, Option<String>, Option<String>), ProxyError> {
         let Attempt {
             app_type,
@@ -2573,7 +2606,21 @@ impl RequestForwarder {
         let mut log_secrets: Vec<String> = Vec::new();
         let mut auth_headers = if let Some(mut auth) = adapter.extract_auth(provider) {
             if auth.api_key == crate::agentrouter::ACTIVE_KEY {
-                auth.api_key = crate::agentrouter::resolve(&url).await.map_err(ProxyError::AuthError)?;
+                if !crate::agentrouter::site_url(&url) {
+                    return Err(ProxyError::AuthError(
+                        "AgentRouter 绑定仅可用于官网 HTTPS 地址".into(),
+                    ));
+                }
+                if agentrouter.is_none() {
+                    *agentrouter = Some(
+                        crate::agentrouter::resolve_account(&url)
+                            .await
+                            .map_err(ProxyError::AuthError)?,
+                    );
+                }
+                if let Some(route) = agentrouter.as_ref() {
+                    auth.api_key.clone_from(&route.key);
+                }
             }
             // GitHub Copilot 特殊处理：从 CopilotAuthManager 获取真实 token
             if auth.strategy == AuthStrategy::GitHubCopilot {

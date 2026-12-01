@@ -1411,6 +1411,9 @@ pub fn run() {
             // 自动更新：开关打开时后台定时检查并下载新版本（装不装由用户确认）
             crate::app_update::spawn_background_loop(app.handle().clone());
 
+            #[cfg(windows)]
+            agentrouter::start_token_renewal();
+
             // 异常退出恢复 + 代理状态自动恢复
             let app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -1428,6 +1431,9 @@ pub fn run() {
                 }
 
                 initialize_common_config_snippets(&state);
+
+                #[cfg(windows)]
+                agentrouter::prepare_active_key().await;
 
                 // 定下各应用的直连 / 代理模式（处理旧版遗留的接管状态），再把代理模式的
                 // 应用接上。要排在通用配置片段的自动提取之后：它读的是直连的 live。

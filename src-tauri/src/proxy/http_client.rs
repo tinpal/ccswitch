@@ -364,6 +364,17 @@ pub(crate) fn no_redirect_with_proxy(
     )
 }
 
+#[cfg(windows)]
+pub(crate) fn no_redirect_or_retry() -> Result<Client, String> {
+    build_client_from(
+        base_builder()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never()),
+        get_current_proxy_url().as_deref(),
+    )
+}
+
 /// 不跟随重定向、按目标地址选代理的客户端：本机地址直连，其余同 [`no_redirect`]。
 pub fn no_redirect_for_url(url: &str) -> Result<Client, String> {
     if is_loopback_url(url) {
