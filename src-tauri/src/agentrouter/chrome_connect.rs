@@ -1,7 +1,8 @@
-use super::super::NewCredentials;
+use super::super::{LoginProvider, NewCredentials};
 use super::{
-    control_type, foreground_chrome, is_agentrouter_console, launch, selected_browser_tab,
-    top_level_windows, value, window_pid, with_automation, LogoutTab, SiteAction,
+    control_type, foreground_chrome, is_agentrouter_console, launch, login_button,
+    selected_browser_tab, top_level_windows, value, window_pid, with_automation, LogoutTab,
+    SiteAction,
 };
 use std::{
     path::PathBuf,
@@ -93,6 +94,30 @@ fn verify_generated_account(generated_for: Option<i64>, id: i64) -> Result<(), S
     Ok(())
 }
 
+fn verify_expected_account(expected: Option<i64>, actual: i64) -> Result<(), String> {
+    if expected.is_some_and(|id| id != actual) {
+        return Err("Chrome 登录的账号与所选账号不匹配，请登录所选账号后重试获取 token。".into());
+    }
+    Ok(())
+}
+
+fn can_read_token(expected: Option<i64>, generated_for: Option<i64>) -> bool {
+    expected.is_none() || generated_for == expected
+}
+
+fn generation_captions(expected: Option<i64>) -> &'static [&'static str] {
+    if expected.is_some() {
+        &[
+            "生成令牌",
+            "Generate Token",
+            "重新生成令牌",
+            "Regenerate Token",
+        ]
+    } else {
+        &["生成令牌", "Generate Token"]
+    }
+}
+
 pub(crate) fn verify_pending_account(
     ticket: uuid::Uuid,
     pending: Option<uuid::Uuid>,
@@ -115,22 +140,44 @@ pub(crate) fn connect_new_account(
     ticket: uuid::Uuid,
     check: impl Fn(Option<i64>) -> Result<(), String>,
 ) -> Result<NewCredentials, String> {
+    connect_account(chrome, ticket.to_string(), None, None, check)
+}
+
+pub(crate) fn refresh_account_token(
+    chrome: PathBuf,
+    profile: String,
+    id: i64,
+    login: LoginProvider,
+    check: impl Fn(Option<i64>) -> Result<(), String>,
+) -> Result<NewCredentials, String> {
+    connect_account(chrome, profile, Some(id), Some(login), check)
+}
+
+fn connect_account(
+    chrome: PathBuf,
+    profile: String,
+    expected: Option<i64>,
+    login: Option<LoginProvider>,
+    check: impl Fn(Option<i64>) -> Result<(), String>,
+) -> Result<NewCredentials, String> {
     check(None)?;
     let marked_url = format!("{PERSONAL}?ccswitch_connect={}", uuid::Uuid::new_v4());
     let before = top_level_windows().map_err(|_| "无法识别本次登录窗口")?;
-    let dir = super::profile_dir(&ticket.to_string())?;
-    launch(&chrome, &ticket.to_string(), &marked_url)?;
+    let dir = super::profile_dir(&profile)?;
+    launch(&chrome, &profile, &marked_url)?;
     with_automation(|automation| {
         let mut deadline = Instant::now() + Duration::from_secs(300);
         let mut bound: Option<ConnectionWindow> = None;
         let mut generated_for = None;
+        let mut previous_token = None;
+        let mut login_invoked = false;
         while Instant::now() < deadline {
             check(None)?;
             if bound
                 .as_ref()
                 .is_some_and(|tab| !unsafe { IsWindow(Some(tab.hwnd)) }.as_bool())
             {
-                return Err("新账号登录窗口已关闭，自动关联已停止".into());
+                return Err("登录窗口已关闭，自动获取系统访问令牌已停止".into());
             }
             if let Some(hwnd) = foreground_chrome() {
                 if bound.is_none() {
@@ -146,6 +193,21 @@ pub(crate) fn connect_new_account(
                         });
                 }
                 if let Some(window) = &bound {
+                    if !login_invoked && window.owns(hwnd, window_pid(hwnd)) {
+                        if let Some(provider) = login {
+                            if let Ok(Some(button)) = login_button(
+                                automation,
+                                hwnd,
+                                "https://agentrouter.org/login",
+                                provider,
+                            ) {
+                                login_invoked = true;
+                                unsafe { button.Invoke() }
+                                    .map_err(|_| "请在本次 Chrome 窗口中确认登录方式")?;
+                                continue;
+                            }
+                        }
+                    }
                     if let Ok(Some(page)) = console_page(automation, window, hwnd) {
                         let doc = &page.doc;
                         let fresh = || page.fresh(automation, window);
@@ -171,9 +233,14 @@ pub(crate) fn connect_new_account(
                             }
                             // Validate the live ticket and account before reading or rotating a token.
                             check(Some(id))?;
+                            verify_expected_account(expected, id)?;
                             verify_generated_account(generated_for, id)?;
-                            if let Ok(Some(token)) = system_token(automation, doc) {
-                                if fresh()
+                            if let Some(token) = can_read_token(expected, generated_for)
+                                .then(|| system_token(automation, doc).ok().flatten())
+                                .flatten()
+                            {
+                                if previous_token.as_ref() != Some(&token)
+                                    && fresh()
                                     && document_account_id(automation, doc).ok().flatten()
                                         == Some(id)
                                 {
@@ -196,7 +263,7 @@ pub(crate) fn connect_new_account(
                                     automation,
                                     doc,
                                     UIA_ButtonControlTypeId,
-                                    &["生成令牌", "Generate Token"],
+                                    generation_captions(expected),
                                     false,
                                 ) {
                                     if fresh()
@@ -206,6 +273,10 @@ pub(crate) fn connect_new_account(
                                         check(Some(id))?;
                                         // Scroll is reversible; generation is invoked at most once.
                                         if !matches!(&action, SiteAction::Scroll(_)) {
+                                            if expected.is_some() {
+                                                previous_token =
+                                                    system_token(automation, doc).ok().flatten();
+                                            }
                                             generated_for = Some(id);
                                             deadline = Instant::now() + Duration::from_secs(45);
                                         }
@@ -657,5 +728,40 @@ mod tests {
             |_| Err("cancelled".into()),
         );
         assert!(matches!(result, Err(error) if error == "cancelled"));
+    }
+
+    #[test]
+    fn existing_account_refresh_checks_identity_before_generation() {
+        assert!(verify_expected_account(Some(778172), 778172).is_ok());
+        assert!(verify_expected_account(Some(778172), 849556).is_err());
+        assert!(verify_expected_account(None, 849556).is_ok());
+    }
+
+    #[test]
+    fn expired_account_refresh_requires_generation_before_reading_a_token() {
+        assert!(!can_read_token(Some(778172), None));
+        assert!(!can_read_token(Some(778172), Some(849556)));
+        assert!(can_read_token(Some(778172), Some(778172)));
+        assert!(can_read_token(None, None));
+        assert!(caption_matches(
+            "Regenerate Token",
+            generation_captions(Some(778172))
+        ));
+        assert!(!caption_matches(
+            "Regenerate Token",
+            generation_captions(None)
+        ));
+    }
+
+    #[test]
+    fn removed_account_refresh_stops_before_launching_chrome() {
+        let result = refresh_account_token(
+            PathBuf::from("never-launch.exe"),
+            "778172".into(),
+            778172,
+            LoginProvider::Linuxdo,
+            |_| Err("removed".into()),
+        );
+        assert!(matches!(result, Err(error) if error == "removed"));
     }
 }

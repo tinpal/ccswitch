@@ -179,6 +179,7 @@ export function AgentRouterAccounts() {
     Record<number, LoginProvider>
   >({});
   const [openingAccount, setOpeningAccount] = useState<number | null>(null);
+  const [tokenAccount, setTokenAccount] = useState<number | null>(null);
   const refreshOnReturn = useRef<number | null>(null);
   const refetchAccounts = query.refetch;
   useEffect(() => {
@@ -439,6 +440,12 @@ export function AgentRouterAccounts() {
       )}
       {accounts.length > 0 && (
         <p className="text-caption text-fg-2">
+          系统访问令牌过期后，点击「获取 token」会打开账号专用
+          Chrome，自动进入安全设置并生成、保存新令牌。请保持该窗口在前台，按提示完成第三方授权。
+        </p>
+      )}
+      {accounts.length > 0 && (
+        <p className="text-caption text-fg-2">
           每个账号绑定一把 Key 后即可参与调度。上游返回账号额度不足时，按用户 ID
           顺序查候选账号的余额，切换后重试当前请求。
         </p>
@@ -507,6 +514,33 @@ export function AgentRouterAccounts() {
                 }
               >
                 {openingAccount === a.id ? "等待登录…" : "领取"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="neutral"
+                disabled={busy || !a.claimLogin}
+                title="打开此账号的专用 Chrome，自动生成并保存新系统访问令牌"
+                onClick={() =>
+                  void run(async () => {
+                    setTokenAccount(a.id);
+                    refreshOnReturn.current = null;
+                    setNotice("");
+                    try {
+                      await invoke<number>("agentrouter_get_token", {
+                        id: a.id,
+                        login: a.namedLogin ? null : a.claimLogin,
+                      });
+                      setNotice(
+                        `${a.name} (#${a.id}) 已获取并保存新系统访问令牌，自动换签已恢复。`,
+                      );
+                    } finally {
+                      setTokenAccount(null);
+                    }
+                  })
+                }
+              >
+                {tokenAccount === a.id ? "正在获取…" : "获取 token"}
               </Button>
               <Button
                 type="button"

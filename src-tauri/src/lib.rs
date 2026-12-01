@@ -1589,6 +1589,7 @@ pub fn run() {
             agentrouter::agentrouter_login,
             agentrouter::agentrouter_finish_login,
             agentrouter::agentrouter_start_claim_login,
+            agentrouter::agentrouter_get_token,
             agentrouter::agentrouter_manage,
             commands::get_providers,
             commands::get_unreadable_providers,

@@ -80,6 +80,10 @@ pub(crate) struct AccountRoute {
 }
 
 static ACCOUNTS_LOCK: Mutex<()> = Mutex::const_new(());
+#[cfg(windows)]
+static CHROME_LOGIN_LOCK: Mutex<()> = Mutex::const_new(());
+#[cfg(windows)]
+static TOKEN_RENEWAL_LOCK: Mutex<()> = Mutex::const_new(());
 
 fn local_dir() -> Result<PathBuf, String> {
     Ok(dirs::data_local_dir()
@@ -140,21 +144,40 @@ fn pending_credentials(
     ticket: Uuid,
     change: Option<Option<&NewCredentials>>,
 ) -> Result<Option<NewCredentials>, String> {
-    use crate::services::skill_repo_tokens::wincred;
     let target = format!("cc-switch-agentrouter-pending:{ticket}");
+    stored_credentials(&target, change)
+}
+
+#[cfg(windows)]
+fn browser_credentials(
+    id: i64,
+    change: Option<Option<&NewCredentials>>,
+) -> Result<Option<NewCredentials>, String> {
+    stored_credentials(
+        &format!("cc-switch-agentrouter-browser-renewal:{id}"),
+        change,
+    )
+}
+
+#[cfg(windows)]
+fn stored_credentials(
+    target: &str,
+    change: Option<Option<&NewCredentials>>,
+) -> Result<Option<NewCredentials>, String> {
+    use crate::services::skill_repo_tokens::wincred;
     match change {
         Some(Some(credentials)) => {
             let value = serde_json::to_string(credentials).map_err(|_| "待关联凭据保存异常")?;
-            wincred::write(&target, &credentials.id.to_string(), &value)
+            wincred::write(target, &credentials.id.to_string(), &value)
                 .map_err(|e| e.to_string())?;
             Ok(None)
         }
         Some(None) => {
-            wincred::delete(&target).map_err(|e| e.to_string())?;
+            wincred::delete(target).map_err(|e| e.to_string())?;
             Ok(None)
         }
         None => {
-            let value = wincred::read(&target).map_err(|e| e.to_string())?;
+            let value = wincred::read(target).map_err(|e| e.to_string())?;
             value
                 .map(|value| {
                     let credentials: NewCredentials = serde_json::from_str(&value)
@@ -363,8 +386,9 @@ pub async fn agentrouter_login(
     main_window(&window)?;
     #[cfg(windows)]
     {
-        static CONNECT: Mutex<()> = Mutex::const_new(());
-        let _one = CONNECT.try_lock().map_err(|_| "已有 Chrome 登录正在进行")?;
+        let _one = CHROME_LOGIN_LOCK
+            .try_lock()
+            .map_err(|_| "已有 Chrome 登录正在进行")?;
         let chrome = installed_chrome()
             .ok_or("找不到已安装的 Google Chrome，可点「用默认浏览器打开官网」继续。")?;
         let profile = {
@@ -425,8 +449,9 @@ pub async fn agentrouter_start_claim_login(
     main_window(&window)?;
     #[cfg(windows)]
     {
-        static LOGIN: Mutex<()> = Mutex::const_new(());
-        let _one_click = LOGIN.try_lock().map_err(|_| "已有登录窗口正在打开")?;
+        let _one_click = CHROME_LOGIN_LOCK
+            .try_lock()
+            .map_err(|_| "已有登录窗口正在打开")?;
         let chrome = installed_chrome().ok_or("找不到本机 Google Chrome")?;
         let (login, profile) = {
             let _lock = ACCOUNTS_LOCK.lock().await;
@@ -447,6 +472,95 @@ pub async fn agentrouter_start_claim_login(
         })
         .await
         .map_err(|e| format!("打开 Chrome 登录窗口失败：{e}"))?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, login);
+        Err("此功能需要 Windows 版 Chrome".into())
+    }
+}
+
+#[tauri::command]
+pub async fn agentrouter_get_token(
+    window: tauri::WebviewWindow,
+    id: i64,
+    login: Option<LoginProvider>,
+) -> Result<i64, String> {
+    main_window(&window)?;
+    #[cfg(windows)]
+    {
+        let _one = CHROME_LOGIN_LOCK
+            .try_lock()
+            .map_err(|_| "已有 Chrome 登录正在进行")?;
+        // Browser generation must not race a scheduled API renewal of the same token.
+        let _renewal = TOKEN_RENEWAL_LOCK.lock().await;
+        let chrome = installed_chrome().ok_or("找不到本机 Google Chrome")?;
+        let (profile, login) = {
+            let _lock = ACCOUNTS_LOCK.lock().await;
+            let mut state = read()?;
+            let account = state.accounts.get_mut(&id).ok_or("账号已移除")?;
+            let resolved = LoginProvider::from_account_name(&account.name)
+                .or(login)
+                .or(account.login)
+                .ok_or("请为此账号选择 GitHub 或 LinuxDO")?;
+            account.login = Some(resolved);
+            save(&state)?;
+            (state.chrome_profile(id), resolved)
+        };
+        let expected_profile = profile.clone();
+        let check_account = move |actual: Option<i64>| {
+            let state = read()?;
+            if !state.accounts.contains_key(&id) || state.chrome_profile(id) != expected_profile {
+                return Err("账号已移除或专用 Chrome 资料已变更，获取 token 已停止".into());
+            }
+            if actual.is_some_and(|actual| actual != id) {
+                return Err(
+                    "Chrome 登录的账号与所选账号不匹配，请登录所选账号后重试获取 token。".into(),
+                );
+            }
+            Ok(())
+        };
+        check_account(None)?;
+        let mut saved_credentials = browser_credentials(id, None)?;
+        if saved_credentials
+            .as_ref()
+            .is_some_and(|saved| credential(id, None).is_ok_and(|current| current == saved.token))
+        {
+            browser_credentials(id, Some(None))?;
+            saved_credentials = None;
+        }
+        let credentials = match saved_credentials {
+            Some(credentials) if credentials.id == id => credentials,
+            Some(_) => return Err("暂存令牌的账号不匹配，获取 token 已停止".into()),
+            None => {
+                let expected_profile = profile.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    chrome_login::refresh_account_token(
+                        chrome,
+                        expected_profile,
+                        id,
+                        login,
+                        check_account,
+                    )
+                })
+                .await
+                .map_err(|_| "Chrome 获取 token 任务未能完成")??
+            }
+        };
+        let _lock = ACCOUNTS_LOCK.lock().await;
+        let mut state = read()?;
+        if !state.accounts.contains_key(&id) || state.chrome_profile(id) != profile {
+            return Err("账号已移除或专用 Chrome 资料已变更，获取 token 已停止".into());
+        }
+        // Retry validation/storage with the same generated token if the network is unavailable.
+        browser_credentials(id, Some(Some(&credentials)))?;
+        import_account(&mut state, id, &credentials.token, None)
+            .await
+            .map_err(|error| format!("新 token 已安全暂存，核对或保存未完成：{error}。可再次点击「获取 token」重试保存。"))?;
+        if browser_credentials(id, Some(None)).is_err() {
+            log::warn!("AgentRouter #{id} 浏览器换签暂存凭据清理失败");
+        }
+        Ok(id)
     }
     #[cfg(not(windows))]
     {
@@ -612,6 +726,8 @@ pub async fn agentrouter_manage(
             save(&state)?;
             delete_local_key(id, key_id);
             credential(id, Some(None))?;
+            #[cfg(windows)]
+            browser_credentials(id, Some(None))?;
             return Ok(Value::Null);
         }
         Action::Unbind { id } => {

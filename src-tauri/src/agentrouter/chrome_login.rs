@@ -1,7 +1,7 @@
 use super::LoginProvider;
 #[path = "chrome_connect.rs"]
 mod connect;
-pub(super) use connect::{connect_new_account, verify_pending_account};
+pub(super) use connect::{connect_new_account, refresh_account_token, verify_pending_account};
 use std::{
     ffi::OsString,
     fs,
