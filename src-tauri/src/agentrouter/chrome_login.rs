@@ -1,4 +1,7 @@
 use super::LoginProvider;
+#[path = "chrome_connect.rs"]
+mod connect;
+pub(super) use connect::{connect_new_account, verify_pending_account};
 use std::{
     ffi::OsString,
     fs,
@@ -11,7 +14,7 @@ use std::{
 use windows::{
     core::{w, Result as WinResult, BOOL, PCWSTR},
     Win32::{
-        Foundation::{HWND, LPARAM},
+        Foundation::{HWND, LPARAM, POINT},
         System::{
             Com::{
                 CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
@@ -23,7 +26,7 @@ use windows::{
             Accessibility::*,
             WindowsAndMessaging::{
                 EnumWindows, FindWindowExW, GetClassNameW, GetForegroundWindow,
-                GetWindowThreadProcessId, IsWindow, IsWindowVisible, HWND_MESSAGE,
+                GetWindowThreadProcessId, IsWindow, IsWindowVisible, SetCursorPos, HWND_MESSAGE,
             },
         },
     },
@@ -303,6 +306,8 @@ fn choose_provider(
     const LOGGED_OUT: &str = "https://agentrouter.org/login";
     let mut timeout = Instant::now() + Duration::from_secs(25);
     let mut bound: Option<LogoutTab> = None;
+    let mut account_menu_opened = false;
+    let mut logout_invoked = false;
     while Instant::now() < timeout {
         if bound
             .as_ref()
@@ -316,6 +321,33 @@ fn choose_provider(
                     .and_then(|before| LogoutTab::capture(automation, hwnd, dir, before, url));
                 if bound.is_some() {
                     timeout = Instant::now() + Duration::from_secs(120);
+                }
+            }
+            if let Some(tab) = &bound {
+                if tab.selected(automation, hwnd) && !logout_invoked {
+                    if let Some((action, action_kind)) =
+                        // Navigation can invalidate an accessibility snapshot.
+                        // Retry with a fresh document instead of failing the login.
+                        logout_action(automation, hwnd, url, !account_menu_opened)
+                                .ok()
+                                .flatten()
+                    {
+                        if tab.selected(automation, hwnd)
+                            && unsafe { GetForegroundWindow() } == hwnd
+                        {
+                            // The site's handler calls /api/user/logout with this
+                            // browser session and clears its React/localStorage state.
+                            match action_kind {
+                                LogoutAction::Logout => logout_invoked = true,
+                                LogoutAction::OpenAccountMenu => account_menu_opened = true,
+                                LogoutAction::DismissAnnouncement => account_menu_opened = false,
+                            }
+                            action
+                                .invoke()
+                                .map_err(|e| format!("自动退出操作失败：{e}"))?;
+                            continue;
+                        }
+                    }
                 }
             }
             let button = match &bound {
@@ -345,6 +377,160 @@ fn choose_provider(
         thread::sleep(Duration::from_millis(350));
     }
     Err("本次登录等待已结束。在 Chrome 登录页可直接选择登录方式。".into())
+}
+
+// The header account menu names its trigger with the avatar initial followed by
+// the username. Never guess an arbitrary button from its position in the page.
+fn matches_account_menu(label: &str) -> bool {
+    let label = label
+        .trim()
+        .strip_suffix("chevron_down")
+        .unwrap_or(label)
+        .trim();
+    let compact: String = label.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut chars = compact.chars();
+    let Some(initial) = chars.next() else {
+        return false;
+    };
+    let username = chars.as_str();
+    username.chars().next().is_some_and(|first| {
+        initial.to_uppercase().to_string() == first.to_uppercase().to_string()
+            && username
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+    })
+}
+
+fn matches_logout_menu(label: &str) -> bool {
+    let label = label.trim();
+    let caption = label.strip_prefix("exit ").unwrap_or(label).trim();
+    matches!(
+        caption,
+        "退出" | "退出登录" | "注销" | "Logout" | "Log out" | "Sign out"
+    )
+}
+
+// The site's account dropdown opens on hover. Invoke/Expand on its trigger
+// does not dispatch the mouse-enter event required to reveal the logout item.
+enum SiteAction {
+    Invoke(IUIAutomationInvokePattern),
+    Hover(POINT),
+    Legacy(IUIAutomationLegacyIAccessiblePattern),
+    Select(IUIAutomationSelectionItemPattern),
+    Scroll(IUIAutomationScrollItemPattern),
+}
+
+impl SiteAction {
+    fn from_element(element: &IUIAutomationElement, hover: bool) -> Option<Self> {
+        unsafe {
+            if hover {
+                let mut point = POINT::default();
+                return element
+                    .GetClickablePoint(&mut point)
+                    .ok()
+                    .filter(|available| available.as_bool())
+                    .map(|_| Self::Hover(point));
+            }
+            if let Ok(pattern) = element.GetCurrentPatternAs(UIA_InvokePatternId) {
+                return Some(Self::Invoke(pattern));
+            }
+            element
+                .GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId)
+                .ok()
+                .map(Self::Legacy)
+        }
+    }
+
+    fn invoke(&self) -> WinResult<()> {
+        unsafe {
+            match self {
+                Self::Invoke(pattern) => pattern.Invoke(),
+                Self::Hover(point) => SetCursorPos(point.x, point.y),
+                Self::Legacy(pattern) => pattern.DoDefaultAction(),
+                Self::Select(pattern) => pattern.Select(),
+                Self::Scroll(pattern) => pattern.ScrollIntoView(),
+            }
+        }
+    }
+}
+
+enum LogoutAction {
+    DismissAnnouncement,
+    OpenAccountMenu,
+    Logout,
+}
+
+fn logout_action(
+    automation: &IUIAutomation,
+    hwnd: HWND,
+    marked_url: &str,
+    open_menu: bool,
+) -> WinResult<Option<(SiteAction, LogoutAction)>> {
+    unsafe {
+        let window = automation.ElementFromHandle(hwnd)?;
+        let doc = window.FindFirst(
+            TreeScope_Descendants,
+            &control_type(automation, UIA_DocumentControlTypeId)?,
+        )?;
+        let Some(address) = value(&doc) else {
+            return Ok(None);
+        };
+        if address != marked_url && !is_agentrouter_console(&address) {
+            return Ok(None);
+        }
+        let controls = doc.FindAll(TreeScope_Descendants, &automation.CreateTrueCondition()?)?;
+        let walker = automation.ControlViewWalker()?;
+        let mut menu = None;
+        let mut menu_count = 0;
+        for i in 0..controls.Length()? {
+            let element = controls.GetElement(i)?;
+            let kind = element.CurrentControlType()?;
+            if kind != UIA_ButtonControlTypeId && kind != UIA_MenuItemControlTypeId {
+                continue;
+            }
+            let label = element.CurrentName()?.to_string();
+            let is_logout = matches_logout_menu(&label);
+            let dismiss_announcement = kind == UIA_ButtonControlTypeId
+                && matches!(
+                    label.trim(),
+                    "关闭公告" | "Close announcement" | "Close Announcement"
+                );
+            if !is_logout
+                && !dismiss_announcement
+                && !(open_menu && kind == UIA_ButtonControlTypeId && matches_account_menu(&label))
+            {
+                continue;
+            }
+            if !element.CurrentIsEnabled()?.as_bool() || element.CurrentIsOffscreen()?.as_bool() {
+                continue;
+            }
+            let mut parent = walker.GetParentElement(&element)?;
+            while parent.CurrentControlType()? != UIA_DocumentControlTypeId {
+                parent = walker.GetParentElement(&parent)?;
+            }
+            if !automation.CompareElements(&doc, &parent)?.as_bool() {
+                continue;
+            }
+            let Some(action) =
+                SiteAction::from_element(&element, !is_logout && !dismiss_announcement)
+            else {
+                continue;
+            };
+            if GetForegroundWindow() != hwnd || value(&doc).as_deref() != Some(address.as_str()) {
+                return Ok(None);
+            }
+            if is_logout {
+                return Ok(Some((action, LogoutAction::Logout)));
+            }
+            if dismiss_announcement {
+                return Ok(Some((action, LogoutAction::DismissAnnouncement)));
+            }
+            // Multiple matching triggers are ambiguous; only accept a unique one.
+            menu_count += 1;
+            menu = Some((action, LogoutAction::OpenAccountMenu));
+        }
+        Ok(if menu_count == 1 { menu } else { None })
+    }
 }
 
 fn control_type(
@@ -385,30 +571,7 @@ fn personal_page_id(automation: &IUIAutomation, hwnd: HWND, url: &str) -> WinRes
         if !at_login_url(automation, &window, &doc, url)? {
             return Ok(None);
         }
-        let label = automation.CreatePropertyConditionEx(
-            UIA_NamePropertyId,
-            &VARIANT::from("ID:"),
-            PropertyConditionFlags_MatchSubstring,
-        )?;
-        let condition = automation
-            .CreateAndCondition(&label, &control_type(automation, UIA_TextControlTypeId)?)?;
-        let labels = doc.FindAll(TreeScope_Descendants, &condition)?;
-        let mut found = None;
-        for i in 0..labels.Length()? {
-            let element = labels.GetElement(i)?;
-            let text = element.CurrentName()?.to_string();
-            if let Some(id) = text
-                .trim()
-                .strip_prefix("ID:")
-                .and_then(|s| s.trim().parse::<i64>().ok())
-                .filter(|id| *id > 0)
-            {
-                if found.is_some_and(|previous| previous != id) {
-                    return Ok(None);
-                }
-                found = Some(id);
-            }
-        }
+        let found = connect::document_account_id(automation, &doc)?;
         if GetForegroundWindow() != hwnd || !at_login_url(automation, &window, &doc, url)? {
             return Ok(None);
         }
@@ -523,5 +686,49 @@ fn login_button(
             }
         }
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_menu_requires_avatar_initial_and_username() {
+        for label in [
+            "A alice",
+            "G github_test",
+            "L linuxdo-42",
+            "L linuxdo_743023 chevron_down",
+            "张 张三",
+        ] {
+            assert!(matches_account_menu(label), "{label}");
+        }
+        for label in [
+            "",
+            "A",
+            "登录",
+            "退出",
+            "使用 GitHub 继续",
+            "钱包",
+            "A bob",
+            "A alice@example.org",
+        ] {
+            assert!(!matches_account_menu(label), "{label}");
+        }
+    }
+    #[test]
+    fn logout_menu_accepts_chrome_icon_alt_text() {
+        for label in ["退出", "exit 退出", "exit Log out", "Sign out"] {
+            assert!(matches_logout_menu(label), "{label}");
+        }
+        for label in [
+            "退出所有账号",
+            "exit 删除账号",
+            "关闭",
+            "user_setting 个人设置",
+        ] {
+            assert!(!matches_logout_menu(label), "{label}");
+        }
     }
 }

@@ -11,6 +11,8 @@ use uuid::Uuid;
 
 #[cfg(windows)]
 mod chrome_login;
+mod http_api;
+use http_api::api;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -120,48 +122,63 @@ fn credential(_: i64, _: Option<Option<&str>>) -> Result<String, String> {
     Err("此版本的 AgentRouter 账号管理需要 Windows".into())
 }
 
-#[derive(Deserialize)]
-struct Reply {
-    success: bool,
-    #[serde(default)]
-    data: Value,
+#[cfg(windows)]
+#[derive(Serialize, Deserialize)]
+struct NewCredentials {
+    id: i64,
+    token: String,
 }
 
-async fn api(
-    method: Method,
-    path: &str,
-    account: Option<(i64, &str)>,
-    body: Option<Value>,
-) -> Result<Value, String> {
-    let mut req = crate::proxy::http_client::no_redirect_for_url(SITE)?
-        .request(method, format!("{SITE}{path}"))
-        .timeout(Duration::from_secs(15));
-    if let Some((id, token)) = account {
-        req = req
-            .header("Authorization", token)
-            .header("New-API-User", id.to_string());
+#[cfg(windows)]
+fn pending_credentials(
+    ticket: Uuid,
+    change: Option<Option<&NewCredentials>>,
+) -> Result<Option<NewCredentials>, String> {
+    use crate::services::skill_repo_tokens::wincred;
+    let target = format!("cc-switch-agentrouter-pending:{ticket}");
+    match change {
+        Some(Some(credentials)) => {
+            let value = serde_json::to_string(credentials).map_err(|_| "待关联凭据保存异常")?;
+            wincred::write(&target, &credentials.id.to_string(), &value)
+                .map_err(|e| e.to_string())?;
+            Ok(None)
+        }
+        Some(None) => {
+            wincred::delete(&target).map_err(|e| e.to_string())?;
+            Ok(None)
+        }
+        None => {
+            let value = wincred::read(&target).map_err(|e| e.to_string())?;
+            value
+                .map(|value| {
+                    let credentials: NewCredentials = serde_json::from_str(&value)
+                        .map_err(|_| "待关联凭据读取异常，请使用手动关联")?;
+                    validate_token(&credentials.token)?;
+                    if credentials.id <= 0 {
+                        return Err("待关联凭据中的用户 ID 无效".into());
+                    }
+                    Ok(credentials)
+                })
+                .transpose()
+        }
     }
-    if let Some(body) = body {
-        req = req.json(&body);
+}
+
+#[cfg(windows)]
+fn check_auto_connection(ticket: Uuid, id: Option<i64>) -> Result<(), String> {
+    let state = read()?;
+    chrome_login::verify_pending_account(
+        ticket,
+        state.pending_chrome,
+        id.is_some_and(|id| state.accounts.contains_key(&id)),
+    )
+}
+
+#[cfg(windows)]
+fn clear_pending_credentials(ticket: Uuid) {
+    if pending_credentials(ticket, Some(None)).is_err() {
+        log::warn!("AgentRouter 待关联凭据清理失败");
     }
-    let response = req
-        .send()
-        .await
-        .map_err(|e| format!("AgentRouter 连接失败：{e}"))?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "AgentRouter HTTP {}，请检查网络和系统令牌权限",
-            response.status()
-        ));
-    }
-    let reply: Reply = response
-        .json()
-        .await
-        .map_err(|_| "AgentRouter 响应格式异常，请在浏览器查看站点状态")?;
-    if !reply.success {
-        return Err("AgentRouter 拒绝了操作，请检查账号、系统令牌和权限".into());
-    }
-    Ok(reply.data)
 }
 
 async fn balance(id: i64, token: &str) -> Result<(String, f64), String> {
@@ -331,10 +348,12 @@ fn installed_chrome() -> Option<PathBuf> {
 pub async fn agentrouter_login(
     window: tauri::WebviewWindow,
     id: Option<i64>,
-) -> Result<(), String> {
+) -> Result<Option<i64>, String> {
     main_window(&window)?;
     #[cfg(windows)]
     {
+        static CONNECT: Mutex<()> = Mutex::const_new(());
+        let _one = CONNECT.try_lock().map_err(|_| "已有 Chrome 登录正在进行")?;
         let chrome = installed_chrome()
             .ok_or("找不到已安装的 Google Chrome，可点「用默认浏览器打开官网」继续。")?;
         let profile = {
@@ -354,7 +373,31 @@ pub async fn agentrouter_login(
                 }
             }
         };
-        chrome_login::open_personal(&chrome, &profile)
+        if id.is_some() {
+            chrome_login::open_personal(&chrome, &profile)?;
+            return Ok(None);
+        }
+        let ticket = Uuid::parse_str(&profile).map_err(|_| "待关联窗口标识无效")?;
+        check_auto_connection(ticket, None)?;
+        let credentials = match pending_credentials(ticket, None)? {
+            Some(credentials) => credentials,
+            None => tauri::async_runtime::spawn_blocking(move || {
+                chrome_login::connect_new_account(chrome, ticket, |id| {
+                    check_auto_connection(ticket, id)
+                })
+            })
+            .await
+            .map_err(|_| "Chrome 自动关联任务未能完成")??,
+        };
+        let mut cache = CACHE.lock().await;
+        check_auto_connection(ticket, Some(credentials.id))?;
+        // Keep a generated token in secure storage if an API/WAF failure prevents
+        // validation. Retrying uses it instead of rotating the website token again.
+        pending_credentials(ticket, Some(Some(&credentials)))?;
+        let mut state = read()?;
+        import_account(&mut state, credentials.id, &credentials.token, Some(ticket)).await?;
+        *cache = None;
+        Ok(Some(credentials.id))
     }
     #[cfg(not(windows))]
     {
@@ -472,6 +515,10 @@ async fn import_account(
         credential(id, Some(old.as_deref()))?;
         return Err(e);
     }
+    #[cfg(windows)]
+    if let Some(ticket) = ticket {
+        clear_pending_credentials(ticket);
+    }
     Ok(())
 }
 
@@ -538,6 +585,10 @@ pub async fn agentrouter_manage(
                 return Err("待关联的窗口已变更".into());
             }
             state.pending_chrome = None;
+            save(&state)?;
+            #[cfg(windows)]
+            clear_pending_credentials(ticket);
+            return Ok(Value::Null);
         }
         Action::Remove { id } => {
             state.accounts.remove(&id);

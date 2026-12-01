@@ -111,8 +111,8 @@ function ConnectChromeAccount({
   return (
     <div className="space-y-2 rounded-control border border-border p-3">
       <p className="text-caption text-fg-2">
-        在刚打开的 Chrome 中登录，进入「个人设置 →
-        安全设置」。将官网复制的系统访问令牌粘贴到下方，即可核对账号并关联这个窗口。官网重新生成令牌会替换旧令牌。
+        若自动关联未完成，可在刚打开的 Chrome 中进入「个人设置 →
+        安全设置」，将系统访问令牌粘贴到下方手动关联。官网重新生成令牌会替换旧令牌。
       </p>
       {needId && (
         <Input
@@ -175,6 +175,7 @@ export function AgentRouterAccounts() {
   const [raw, setRaw] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [autoConnecting, setAutoConnecting] = useState(false);
   const [loginChoices, setLoginChoices] = useState<
     Record<number, LoginProvider>
   >({});
@@ -276,17 +277,31 @@ export function AgentRouterAccounts() {
           onClick={() =>
             void run(async () => {
               const id = chromeAccount ? Number(chromeAccount) : null;
-              await invoke("agentrouter_login", { id });
               setShowImport(false);
-              refreshOnReturn.current = id;
-              if (id !== null)
-                setNotice(
-                  "已打开此账号的专用 Chrome，领取时将复用同一份登录资料。",
+              setAutoConnecting(id === null);
+              try {
+                const connected = await invoke<number | null>(
+                  "agentrouter_login",
+                  { id },
                 );
+                if (connected !== null) {
+                  setChromeAccount(String(connected));
+                  setNotice(
+                    `账号 #${connected} 已自动保存系统访问令牌并关联 Chrome，可直接查看余额和管理 Key。`,
+                  );
+                } else {
+                  refreshOnReturn.current = id;
+                  setNotice(
+                    "已打开此账号的专用 Chrome，领取时将复用同一份登录资料。",
+                  );
+                }
+              } finally {
+                setAutoConnecting(false);
+              }
             })
           }
         >
-          用 Chrome 登录
+          {autoConnecting ? "等待登录并自动关联…" : "用 Chrome 登录"}
         </Button>
         <Button
           type="button"
@@ -322,20 +337,50 @@ export function AgentRouterAccounts() {
           刷新全部余额
         </Button>
       </div>
-      {state?.pending_chrome && !chromeAccount && !showImport && (
-        <ConnectChromeAccount
-          key={state.pending_chrome}
-          ticket={state.pending_chrome}
-          busy={busy}
-          run={run}
-          connected={(id) => {
-            setChromeAccount(String(id));
-            setNotice(
-              `账号 #${id} 已导入，领取时会复用刚才登录的 Chrome 资料。`,
-            );
-          }}
-        />
+      {autoConnecting && (
+        <div
+          className="space-y-2 rounded-control border border-border p-3"
+          aria-live="polite"
+        >
+          <p className="text-caption text-fg-2">
+            请在本次 Chrome
+            窗口的原标签页或新标签页完成登录，并保持已登录的官网页面在前台。登录成功后会自动进入安全设置、生成系统访问令牌并关联账号，无需复制粘贴。第三方授权由你确认。
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="quiet"
+            disabled={!state?.pending_chrome}
+            onClick={() => {
+              const ticket = state?.pending_chrome;
+              if (!ticket) return;
+              void manage("abandon_login", { ticket })
+                .then(() => query.refetch())
+                .then(() => setNotice("已取消自动关联。"))
+                .catch((e) => setNotice(String(e)));
+            }}
+          >
+            取消自动关联
+          </Button>
+        </div>
       )}
+      {state?.pending_chrome &&
+        !chromeAccount &&
+        !showImport &&
+        !autoConnecting && (
+          <ConnectChromeAccount
+            key={state.pending_chrome}
+            ticket={state.pending_chrome}
+            busy={busy}
+            run={run}
+            connected={(id) => {
+              setChromeAccount(String(id));
+              setNotice(
+                `账号 #${id} 已导入，领取时会复用刚才登录的 Chrome 资料。`,
+              );
+            }}
+          />
+        )}
       {showImport && (
         <div className="space-y-2">
           <p className="text-caption text-fg-2">
@@ -425,7 +470,7 @@ export function AgentRouterAccounts() {
       {accounts.length > 0 && (
         <p className="text-caption text-fg-2">
           点击「领取」会打开该账号的专用 Chrome 窗口，按账号名前缀选择 GitHub 或
-          LinuxDO。若已登录，在同一标签页手动退出，程序会在两分钟内等待登录页返回并继续选择。授权后切回即可刷新余额。
+          LinuxDO。若已登录，程序会在本次打开的标签页自动退出，再选择登录方式。请保持该窗口在前台；第三方要求授权时仍需确认。授权后切回即可刷新余额。
         </p>
       )}
       {accounts.length > 0 && (
