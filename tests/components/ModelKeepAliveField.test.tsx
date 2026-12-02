@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ModelKeepAliveField } from "@/components/providers/forms/ModelKeepAliveField";
 import {
   modelKeepAliveConfig,
@@ -11,6 +11,10 @@ import type { ModelKeepAliveConfig } from "@/types";
 
 const RETRY = "modelKeepAlive.retryIntervalSeconds";
 const INTERVAL = "modelKeepAlive.intervalSeconds";
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView ??= vi.fn();
+});
 
 function Editor({
   initial = modelKeepAliveConfig({ enabled: true }),
@@ -103,5 +107,50 @@ describe("ModelKeepAliveField zero retry interval", () => {
     expect(interval).toHaveAttribute("min", "1");
     expect(interval).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+});
+
+describe("ModelKeepAliveField session header modes", () => {
+  it.each(["reuse_keep_alive", "strip_all", "strip_keep_alive"] as const)(
+    "saves %s and restores it when reopened",
+    async (mode) => {
+      const user = userEvent.setup();
+      const save = vi.fn();
+      const editor = render(<Editor onSave={save} />);
+      await user.click(
+        screen.getByRole("combobox", {
+          name: "modelKeepAlive.sessionHeaderMode",
+        }),
+      );
+      await user.click(
+        screen.getByRole("option", {
+          name: `modelKeepAlive.sessionHeaderModes.${mode}`,
+        }),
+      );
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionHeaderMode: mode }),
+      );
+      editor.unmount();
+      render(<Editor initial={save.mock.calls[0][0]} onSave={save} />);
+      expect(
+        screen.getByRole("combobox", {
+          name: "modelKeepAlive.sessionHeaderMode",
+        }),
+      ).toHaveTextContent(`modelKeepAlive.sessionHeaderModes.${mode}`);
+    },
+  );
+
+  it("defaults legacy settings to stripping background session headers", () => {
+    expect(modelKeepAliveConfig({ enabled: true }).sessionHeaderMode).toBe(
+      "strip_keep_alive",
+    );
+    expect(
+      validModelKeepAlive({
+        ...modelKeepAliveConfig(),
+        sessionHeaderMode:
+          "unknown" as ModelKeepAliveConfig["sessionHeaderMode"],
+      }),
+    ).toBe(false);
   });
 });

@@ -263,10 +263,18 @@ export interface ClaudeStackModel {
   keepAlive?: ModelKeepAliveConfig;
 }
 
+export type SessionHeaderMode =
+  | "preserve"
+  | "strip_keep_alive"
+  | "reuse_keep_alive"
+  | "strip_all";
+
 export interface ModelKeepAliveConfig {
   enabled: boolean;
   /** Missing in legacy data keeps prompt minimization enabled. */
   useMinimalPrompt?: boolean;
+  /** Missing in legacy data strips session headers from background keep-alive. */
+  sessionHeaderMode?: SessionHeaderMode;
   intervalSeconds: number;
   retryIntervalSeconds: number;
   /** Missing in legacy data means fixed intervals. */

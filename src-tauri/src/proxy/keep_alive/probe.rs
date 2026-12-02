@@ -8,6 +8,7 @@ use crate::proxy::{
 use crate::{app_config::AppType, provider::Provider};
 use http::{header, Extensions};
 use serde_json::Value;
+use std::sync::Arc;
 
 use super::{
     client_templates::{ClientKind, RequestSession},
@@ -65,7 +66,17 @@ pub(super) async fn request(
     response_meta: &crate::proxy::upstream_errors::UpstreamResponseMeta,
     timing: Option<&super::latency::ProbeRequestTiming>,
 ) -> Result<u16, ProbeError> {
-    request_with_prompt(
+    let spec = super::session_headers::task_spec(app, provider, model).filter(|spec| {
+        spec.config.enabled
+            && spec.config.session_header_mode == crate::provider::SessionHeaderMode::ReuseKeepAlive
+    });
+    let session = spec.as_ref().map(|spec| {
+        state
+            .keep_alive
+            .shared_session(spec)
+            .unwrap_or_else(|| Arc::new(super::session_headers::SharedSession::default()))
+    });
+    let response = request_with_prompt(
         state,
         app,
         provider,
@@ -76,10 +87,15 @@ pub(super) async fn request(
         response_meta,
         timing,
         None,
-        None,
+        session.as_ref().map(|session| &session.request),
+        true,
+        session.as_ref(),
     )
-    .await
-    .map(|response| response.status)
+    .await?;
+    if let (Some(spec), Some(session)) = (spec.as_ref(), session) {
+        state.keep_alive.remember_session(spec, session);
+    }
+    Ok(response.status)
 }
 
 pub(super) async fn request_with_prompt(
@@ -94,6 +110,8 @@ pub(super) async fn request_with_prompt(
     timing: Option<&super::latency::ProbeRequestTiming>,
     test_prompt: Option<&str>,
     session: Option<&RequestSession>,
+    background_keep_alive: bool,
+    keep_alive_session: Option<&Arc<super::session_headers::SharedSession>>,
 ) -> Result<super::response::ProbeResponse, ProbeError> {
     // Manual test prompts always use the complete native/fixed template.
     let use_minimal_prompt = use_minimal_prompt && test_prompt.is_none();
@@ -204,9 +222,13 @@ pub(super) async fn request_with_prompt(
             .map_err(|code| ProbeError::new(code, None))?;
     }
     extensions.insert(NativeClientRequest {
-        background_keep_alive: test_prompt.is_none() && session.is_none(),
+        background_keep_alive,
+        session_header_mode: super::session_headers::task_spec(app, provider, model)
+            .map(|spec| spec.config.session_header_mode)
+            .unwrap_or_default(),
         use_minimal_prompt,
         test_prompt: test_prompt.map(str::to_owned),
+        session: keep_alive_session.cloned(),
     });
     extensions.insert(response_meta.clone());
     if let Some(timing) = timing {

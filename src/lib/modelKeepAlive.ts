@@ -4,6 +4,7 @@ import { retryDelayConfig, validRetryDelay } from "@/lib/retryDelay";
 export const DEFAULT_MODEL_KEEP_ALIVE: ModelKeepAliveConfig = {
   enabled: false,
   useMinimalPrompt: true,
+  sessionHeaderMode: "strip_keep_alive",
   intervalSeconds: 60,
   retryIntervalSeconds: 5,
   retryDelay: retryDelayConfig(),
@@ -18,6 +19,7 @@ export function modelKeepAliveConfig(
     ...DEFAULT_MODEL_KEEP_ALIVE,
     ...value,
     useMinimalPrompt: value?.useMinimalPrompt ?? true,
+    sessionHeaderMode: value?.sessionHeaderMode ?? "strip_keep_alive",
     retryDelay: retryDelayConfig(value?.retryDelay),
   };
 }
@@ -28,6 +30,9 @@ export function validModelKeepAlive(value?: ModelKeepAliveConfig): boolean {
   return (
     typeof config.enabled === "boolean" &&
     typeof config.useMinimalPrompt === "boolean" &&
+    ["preserve", "strip_keep_alive", "reuse_keep_alive", "strip_all"].includes(
+      config.sessionHeaderMode ?? "",
+    ) &&
     validRetryDelay(config.retryDelay) &&
     Number.isInteger(config.intervalSeconds) &&
     config.intervalSeconds >= 1 &&

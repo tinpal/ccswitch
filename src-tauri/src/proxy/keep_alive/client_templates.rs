@@ -116,9 +116,9 @@ pub(super) struct NativeRequest {
 
 /// One explicit model check owns one session, including all of its retries.
 /// This is separate from the cached template and from per-request turn ids.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct RequestSession {
-    session_id: String,
+    pub(super) session_id: String,
     context_window_id: String,
 }
 

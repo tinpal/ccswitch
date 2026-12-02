@@ -2815,15 +2815,26 @@ impl RequestForwarder {
             }
         }
 
-        // Background probes must not allocate a new upstream client session on
-        // every retry. Strip both native and fixed-template spellings after
-        // authentication and provider header overrides, for Codex and Claude.
-        if native_template.is_some_and(|request| request.background_keep_alive)
-            && matches!(app_type, AppType::Codex | AppType::Claude)
-        {
-            ordered_headers.remove("session-id");
-            ordered_headers.remove("session_id");
-            ordered_headers.remove("x-claude-code-session-id");
+        // Session policy runs after provider overrides at the outbound boundary.
+        // Manual model checks retain their own explicit session identity.
+        if let Some(request) = native_template {
+            if request.background_keep_alive
+                && request.session_header_mode != crate::provider::SessionHeaderMode::Preserve
+                && matches!(app_type, AppType::Codex | AppType::Claude)
+            {
+                if let Some(session) = &request.session {
+                    session.apply(app_type, &mut ordered_headers);
+                } else {
+                    super::keep_alive::session_headers::strip(&mut ordered_headers);
+                }
+            }
+        } else if let Some(runtime) = &self.foreground_tracker {
+            runtime.apply_session_headers(
+                app_type,
+                provider,
+                outbound_model.as_deref().unwrap_or(""),
+                &mut ordered_headers,
+            );
         }
 
         reject_proxy_placeholder_for_managed_account_upstream(&url, &ordered_headers)?;

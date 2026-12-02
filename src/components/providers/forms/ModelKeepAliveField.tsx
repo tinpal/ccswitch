@@ -5,13 +5,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 import {
   modelKeepAliveConfig,
   validModelKeepAlive,
 } from "@/lib/modelKeepAlive";
 import { RetryDelayField } from "@/components/proxy/RetryDelayField";
-import type { ModelKeepAliveConfig } from "@/types";
+import type { ModelKeepAliveConfig, SessionHeaderMode } from "@/types";
 import type { ModelKeepAliveStatus } from "@/types/proxy";
 
 interface Props {
@@ -103,6 +110,49 @@ export function ModelKeepAliveField({
         </Button>
       </div>
       <CollapsibleContent id={`${id}-settings`} className="space-y-3 pt-3">
+        <div className="space-y-1.5">
+          <Label htmlFor={`${id}-session-headers`} className="text-xs">
+            {t("modelKeepAlive.sessionHeaderMode")}
+          </Label>
+          <Select
+            value={config.sessionHeaderMode}
+            onValueChange={(sessionHeaderMode) =>
+              onChange({
+                ...config,
+                sessionHeaderMode: sessionHeaderMode as SessionHeaderMode,
+              })
+            }
+          >
+            <SelectTrigger
+              id={`${id}-session-headers`}
+              aria-label={t("modelKeepAlive.sessionHeaderMode")}
+              aria-describedby={`${id}-session-headers-hint`}
+              className="h-8"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(
+                [
+                  "preserve",
+                  "strip_keep_alive",
+                  "reuse_keep_alive",
+                  "strip_all",
+                ] as const
+              ).map((mode) => (
+                <SelectItem key={mode} value={mode}>
+                  {t(`modelKeepAlive.sessionHeaderModes.${mode}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p
+            id={`${id}-session-headers-hint`}
+            className="text-xs leading-relaxed text-fg-2"
+          >
+            {t(`modelKeepAlive.sessionHeaderHints.${config.sessionHeaderMode}`)}
+          </p>
+        </div>
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
             <Switch

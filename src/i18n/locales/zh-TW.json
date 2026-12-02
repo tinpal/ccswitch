@@ -5713,6 +5713,19 @@
     "diagnosticHint": "失敗回應的去識別化詳情可在「上游錯誤」的「保活 / 探測」紀錄中查看。"
   },
   "modelKeepAlive": {
+    "sessionHeaderMode": "工作階段請求標頭處理",
+    "sessionHeaderModes": {
+      "preserve": "保持原樣（正常模式）",
+      "strip_keep_alive": "僅保活移除工作階段請求標頭（原有方式）",
+      "reuse_keep_alive": "一般對話沿用保活工作階段請求標頭",
+      "strip_all": "保活與一般對話均移除工作階段請求標頭"
+    },
+    "sessionHeaderHints": {
+      "preserve": "保活與一般對話均使用一般請求流程產生的工作階段請求標頭。",
+      "strip_keep_alive": "背景保活移除工作階段請求標頭，一般對話使用用戶端的工作階段請求標頭。",
+      "reuse_keep_alive": "啟用保活並完整成功後，該供應商、該模型的一般對話及後續保活沿用成功的工作階段請求標頭。首次成功前，一般對話使用用戶端的工作階段請求標頭。重新啟動代理或修改設定後重新取得。",
+      "strip_all": "該模型的背景保活與一般對話均移除 session-id、session_id 和 X-Claude-Code-Session-Id。一般對話的設定在保活關閉時也生效。"
+    },
     "label": "保活",
     "model": "模型",
     "settings": "保活設定",

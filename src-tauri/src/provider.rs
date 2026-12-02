@@ -738,11 +738,22 @@ pub struct ClaudeStackModel {
 }
 
 /// 保活与普通对话重试分别调度，配置随供应商的模型行保存。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionHeaderMode {
+    Preserve,
+    #[default]
+    StripKeepAlive,
+    ReuseKeepAlive,
+    StripAll,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ModelKeepAliveConfig {
     pub enabled: bool,
     pub use_minimal_prompt: bool,
+    pub session_header_mode: SessionHeaderMode,
     pub interval_seconds: u32,
     pub retry_interval_seconds: u32,
     pub retry_delay: crate::retry_delay::RetryDelayConfig,
@@ -755,6 +766,7 @@ impl Default for ModelKeepAliveConfig {
         Self {
             enabled: false,
             use_minimal_prompt: true,
+            session_header_mode: SessionHeaderMode::default(),
             interval_seconds: 60,
             retry_interval_seconds: 5,
             retry_delay: crate::retry_delay::RetryDelayConfig::default(),

@@ -206,6 +206,8 @@ pub fn start(
                             Some(&timing),
                             Some(&challenge.prompt),
                             Some(&session),
+                            false,
+                            None,
                         ),
                     )
                     .await

@@ -11,6 +11,7 @@ pub(crate) mod models;
 mod probe;
 mod prompt;
 mod response;
+pub(super) mod session_headers;
 
 pub(super) use prompt::minimize_prompt;
 pub(super) use prompt::test_prompt;
@@ -20,8 +21,10 @@ pub(super) use prompt::test_prompt;
 #[derive(Clone, Debug)]
 pub(super) struct NativeClientRequest {
     pub background_keep_alive: bool,
+    pub session_header_mode: crate::provider::SessionHeaderMode,
     pub use_minimal_prompt: bool,
     pub test_prompt: Option<String>,
+    pub session: Option<Arc<session_headers::SharedSession>>,
 }
 
 use super::server::ProxyState;
@@ -170,6 +173,7 @@ pub struct KeepAliveRuntime {
     foreground: watch::Sender<HashMap<TaskKey, usize>>,
     slots: Arc<Semaphore>,
     client_templates: client_templates::ClientTemplates,
+    shared_sessions: Mutex<HashMap<TaskKey, session_headers::SessionEntry>>,
 }
 
 impl Default for KeepAliveRuntime {
@@ -180,6 +184,7 @@ impl Default for KeepAliveRuntime {
             foreground,
             slots: Arc::new(Semaphore::new(MAX_BACKGROUND_REQUESTS)),
             client_templates: client_templates::ClientTemplates::default(),
+            shared_sessions: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -405,6 +410,7 @@ pub(super) async fn run(state: ProxyState, mut stop: watch::Receiver<bool>) {
                         config_read_failed = true;
                         workers.clear();
                         tasks.shutdown().await;
+                        runtime.clear_sessions();
                         for status in runtime.statuses.lock().unwrap_or_else(|e| e.into_inner()).values() {
                             update(status, |s| { s.phase = "paused".into(); s.reason = Some("config_unavailable".into()); s.next_request_at = None; });
                         }
@@ -417,6 +423,7 @@ pub(super) async fn run(state: ProxyState, mut stop: watch::Receiver<bool>) {
                     if let Some(worker) = workers.remove(&key) {
                         log::info!("[Model KeepAlive] App={} Provider={} Model={} Event=stop Reason=model_removed", key.0, key.1, key.2);
                         stop_worker(&mut tasks, worker).await;
+                        runtime.forget_session(&key);
                     }
                 }
                 runtime.statuses.lock().unwrap_or_else(|e| e.into_inner()).retain(|key, _| keys.contains(key));
@@ -430,6 +437,7 @@ pub(super) async fn run(state: ProxyState, mut stop: watch::Receiver<bool>) {
                     if let Some(worker) = workers.remove(&key) {
                         log::info!("[Model KeepAlive] App={} Provider={} Model={} Event=stop Reason={}", key.0, key.1, key.2, if !spec.config.enabled { "disabled" } else { spec.pause_reason.unwrap_or("configuration_changed") });
                         stop_worker(&mut tasks, worker).await;
+                        runtime.forget_session(&key);
                     }
                     let status = {
                         let mut statuses = runtime.statuses.lock().unwrap_or_else(|e| e.into_inner());
@@ -460,6 +468,7 @@ pub(super) async fn run(state: ProxyState, mut stop: watch::Receiver<bool>) {
         }
     }
     tasks.shutdown().await;
+    runtime.clear_sessions();
     for status in runtime
         .statuses
         .lock()

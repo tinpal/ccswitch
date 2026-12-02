@@ -166,6 +166,7 @@ pub fn start(
                         &state, &app, &provider, &model, timeout_seconds, false,
                         &status, &response_meta, Some(&timing), Some(BENCHMARK_PROMPT),
                         Some(&session),
+                        false, None,
                     ),
                 ) => result.unwrap_or_else(|_| Err(probe::ProbeError::new("timeout", None))),
             };

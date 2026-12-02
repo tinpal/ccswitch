@@ -16,6 +16,7 @@ vi.mock("@/lib/query/proxy", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/query/proxy")>();
   return {
     ...actual,
+    useModelKeepAliveStatus: () => ({ data: [], isError: false }),
     useAppMode: () => ({
       data: {
         mode: settingsState.enableStackMode ? "stack" : "direct",
