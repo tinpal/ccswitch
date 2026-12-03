@@ -2823,7 +2823,7 @@ impl RequestForwarder {
                 && matches!(app_type, AppType::Codex | AppType::Claude)
             {
                 if let Some(session) = &request.session {
-                    session.apply(app_type, &mut ordered_headers);
+                    session.apply_to_probe(app_type, &mut ordered_headers);
                 } else {
                     super::keep_alive::session_headers::strip(&mut ordered_headers);
                 }

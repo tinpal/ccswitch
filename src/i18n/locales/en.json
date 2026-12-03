@@ -5723,7 +5723,7 @@
     "sessionHeaderHints": {
       "preserve": "Keep-alive and conversations use the session headers produced by their normal request flow.",
       "strip_keep_alive": "Background keep-alive removes session headers. Conversations use the client session headers.",
-      "reuse_keep_alive": "After an enabled keep-alive completes successfully, conversations and subsequent keep-alive requests for this provider and model reuse its session headers. Before the first success, conversations use the client session headers. Restarting the proxy or changing configuration acquires a new session.",
+      "reuse_keep_alive": "All background keep-alive requests for this provider and model share one session ID, including concurrent requests and retries. Conversations reuse it once the first keep-alive request goes out. Restarting the proxy or changing the configuration creates a new session.",
       "strip_all": "Remove session-id, session_id and X-Claude-Code-Session-Id from this model's background keep-alive and conversations. The conversation setting also applies when keep-alive is disabled."
     },
     "label": "Keep alive",

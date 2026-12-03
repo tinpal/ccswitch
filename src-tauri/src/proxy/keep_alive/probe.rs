@@ -66,16 +66,8 @@ pub(super) async fn request(
     response_meta: &crate::proxy::upstream_errors::UpstreamResponseMeta,
     timing: Option<&super::latency::ProbeRequestTiming>,
 ) -> Result<u16, ProbeError> {
-    let spec = super::session_headers::task_spec(app, provider, model).filter(|spec| {
-        spec.config.enabled
-            && spec.config.session_header_mode == crate::provider::SessionHeaderMode::ReuseKeepAlive
-    });
-    let session = spec.as_ref().map(|spec| {
-        state
-            .keep_alive
-            .shared_session(spec)
-            .unwrap_or_else(|| Arc::new(super::session_headers::SharedSession::default()))
-    });
+    let session = super::session_headers::task_spec(app, provider, model)
+        .and_then(|spec| state.keep_alive.get_or_create_shared_session(&spec));
     let response = request_with_prompt(
         state,
         app,
@@ -92,9 +84,6 @@ pub(super) async fn request(
         session.as_ref(),
     )
     .await?;
-    if let (Some(spec), Some(session)) = (spec.as_ref(), session) {
-        state.keep_alive.remember_session(spec, session);
-    }
     Ok(response.status)
 }
 

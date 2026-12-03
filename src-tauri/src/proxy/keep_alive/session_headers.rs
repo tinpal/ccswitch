@@ -6,22 +6,21 @@ use crate::{
     provider::{ModelKeepAliveConfig, Provider, SessionHeaderMode},
 };
 use http::{HeaderMap, HeaderValue};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, OnceLock};
 
 const SESSION_HEADERS: [&str; 3] = ["session-id", "session_id", "x-claude-code-session-id"];
 
 #[derive(Debug, Default)]
 pub(in crate::proxy) struct SharedSession {
     pub(super) request: RequestSession,
-    headers: Mutex<HeaderMap>,
+    headers: OnceLock<HeaderMap>,
 }
 
 impl SharedSession {
-    /// Record the session header spellings at the final outbound boundary.
-    /// Subsequent probes and foreground requests reuse that successful identity.
-    pub fn apply(&self, app: &AppType, headers: &mut HeaderMap) {
-        let mut saved = self.headers.lock().unwrap_or_else(|e| e.into_inner());
-        if saved.is_empty() {
+    /// The first outbound probe determines which session header names to reuse.
+    pub fn apply_to_probe(&self, app: &AppType, headers: &mut HeaderMap) {
+        let saved = self.headers.get_or_init(|| {
+            let mut saved = HeaderMap::new();
             let value = HeaderValue::from_str(&self.request.session_id)
                 .expect("generated session UUID is a valid header");
             for name in SESSION_HEADERS {
@@ -36,9 +35,15 @@ impl SharedSession {
                 };
                 saved.insert(name, value);
             }
+            saved
+        });
+        replace(headers, saved);
+    }
+
+    fn apply_to_conversation(&self, headers: &mut HeaderMap) {
+        if let Some(saved) = self.headers.get() {
+            replace(headers, saved);
         }
-        strip(headers);
-        headers.extend(saved.clone());
     }
 }
 
@@ -51,6 +56,11 @@ pub(in crate::proxy) fn strip(headers: &mut HeaderMap) {
     for name in SESSION_HEADERS {
         headers.remove(name);
     }
+}
+
+fn replace(headers: &mut HeaderMap, session_headers: &HeaderMap) {
+    strip(headers);
+    headers.extend(session_headers.clone());
 }
 
 pub(super) fn task_spec(app: &AppType, provider: &Provider, model: &str) -> Option<TaskSpec> {
@@ -103,36 +113,46 @@ impl KeepAliveRuntime {
             return None;
         }
         let key = foreground_key(spec.app.as_str(), &spec.provider.id, &spec.model);
+        let fingerprint = spec.fingerprint();
         self.shared_sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(&key)
-            .filter(|entry| entry.fingerprint == spec.fingerprint())
-            .map(|entry| entry.session.clone())
+            .filter(|entry| entry.fingerprint == fingerprint)
+            .map(|entry| Arc::clone(&entry.session))
     }
 
-    /// Called after reading a complete successful response. The first success
-    /// wins even when several recovery lanes finish in the same scheduler poll.
-    pub(super) fn remember_session(&self, spec: &TaskSpec, session: Arc<SharedSession>) {
+    /// Reserve the session before preparing any probe, including parallel retries.
+    pub(super) fn get_or_create_shared_session(
+        &self,
+        spec: &TaskSpec,
+    ) -> Option<Arc<SharedSession>> {
+        if !spec.config.enabled
+            || spec.config.session_header_mode != SessionHeaderMode::ReuseKeepAlive
+        {
+            return None;
+        }
         let key = foreground_key(spec.app.as_str(), &spec.provider.id, &spec.model);
         let fingerprint = spec.fingerprint();
         let mut sessions = self
             .shared_sessions
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if sessions
+        if let Some(entry) = sessions
             .get(&key)
-            .is_some_and(|entry| entry.fingerprint == fingerprint)
+            .filter(|entry| entry.fingerprint == fingerprint)
         {
-            return;
+            return Some(Arc::clone(&entry.session));
         }
+        let session = Arc::new(SharedSession::default());
         sessions.insert(
             key,
             SessionEntry {
                 fingerprint,
-                session,
+                session: Arc::clone(&session),
             },
         );
+        Some(session)
     }
 
     pub(super) fn forget_session(&self, key: &TaskKey) {
@@ -164,7 +184,7 @@ impl KeepAliveRuntime {
             SessionHeaderMode::StripAll => strip(headers),
             SessionHeaderMode::ReuseKeepAlive => {
                 if let Some(session) = self.shared_session(&spec) {
-                    session.apply(app, headers);
+                    session.apply_to_conversation(headers);
                 }
             }
             SessionHeaderMode::Preserve | SessionHeaderMode::StripKeepAlive => {}
@@ -251,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn foreground_reuses_the_first_successful_probe_session() {
+    fn probes_share_the_session_before_any_response_and_conversations_reuse_it() {
         for app in [AppType::Claude, AppType::Codex] {
             let runtime = KeepAliveRuntime::default();
             let provider = provider(&app, SessionHeaderMode::ReuseKeepAlive);
@@ -260,23 +280,23 @@ mod tests {
             runtime.apply_session_headers(&app, &provider, "model-a", &mut foreground);
             assert_eq!(foreground, client_headers());
 
-            let first = Arc::new(SharedSession::default());
+            let first = runtime.get_or_create_shared_session(&spec).unwrap();
+            let concurrent = runtime.get_or_create_shared_session(&spec).unwrap();
+            assert!(Arc::ptr_eq(&first, &concurrent));
+
+            runtime.apply_session_headers(&app, &provider, "model-a", &mut foreground);
+            assert_eq!(foreground, client_headers());
+
             let mut background = client_headers();
-            first.apply(&app, &mut background);
-            runtime.remember_session(&spec, first.clone());
-            runtime.remember_session(&spec, Arc::new(SharedSession::default()));
+            first.apply_to_probe(&app, &mut background);
             runtime.apply_session_headers(&app, &provider, "model-a", &mut foreground);
             assert_eq!(foreground, background);
             assert_eq!(foreground["authorization"], "Bearer client-key");
-            assert!(Arc::ptr_eq(&runtime.shared_session(&spec).unwrap(), &first));
 
-            let mut next_probe = HeaderMap::new();
-            runtime
-                .shared_session(&spec)
-                .unwrap()
-                .apply(&app, &mut next_probe);
+            let mut concurrent_headers = HeaderMap::new();
+            concurrent.apply_to_probe(&app, &mut concurrent_headers);
             for name in SESSION_HEADERS {
-                assert_eq!(next_probe[name], foreground[name]);
+                assert_eq!(concurrent_headers[name], first.request.session_id);
             }
         }
     }
@@ -289,7 +309,7 @@ mod tests {
         ] {
             let session = SharedSession::default();
             let mut headers = HeaderMap::new();
-            session.apply(&app, &mut headers);
+            session.apply_to_probe(&app, &mut headers);
             assert_eq!(headers[name], session.request.session_id);
             assert_eq!(headers.len(), 1);
         }
@@ -317,9 +337,8 @@ mod tests {
         let runtime = KeepAliveRuntime::default();
         let mut provider = provider(&app, SessionHeaderMode::ReuseKeepAlive);
         let spec = task_spec(&app, &provider, "model-a").unwrap();
-        let session = Arc::new(SharedSession::default());
-        session.apply(&app, &mut HeaderMap::new());
-        runtime.remember_session(&spec, session);
+        let session = runtime.get_or_create_shared_session(&spec).unwrap();
+        session.apply_to_probe(&app, &mut HeaderMap::new());
 
         let mut headers = client_headers();
         runtime.apply_session_headers(&AppType::Codex, &provider, "model-a", &mut headers);
@@ -440,8 +459,8 @@ mod tests {
                 };
                 let (endpoint, _, mut body) = fixed_templates::build(client, "model-a", false);
                 body["stream"] = json!(false);
-                let session = (mode == SessionHeaderMode::ReuseKeepAlive)
-                    .then(|| Arc::new(SharedSession::default()));
+                let spec = task_spec(&app, &provider, "model-a").unwrap();
+                let session = state.keep_alive.get_or_create_shared_session(&spec);
                 let mut extensions = Extensions::new();
                 extensions.insert(NativeClientRequest {
                     background_keep_alive: true,
@@ -464,10 +483,8 @@ mod tests {
                 assert_eq!(background.status(), StatusCode::OK);
                 let (background_headers, _) = captured.lock().await.pop().unwrap();
                 if let Some(session) = session {
-                    let spec = task_spec(&app, &provider, "model-a").unwrap();
-                    state.keep_alive.remember_session(&spec, session);
                     for name in SESSION_HEADERS {
-                        assert_ne!(background_headers[name], "custom-session");
+                        assert_eq!(background_headers[name], session.request.session_id);
                     }
                 } else {
                     for name in SESSION_HEADERS {
