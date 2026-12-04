@@ -163,8 +163,8 @@ fn connect_account(
     check(None)?;
     let marked_url = format!("{PERSONAL}?ccswitch_connect={}", uuid::Uuid::new_v4());
     let before = top_level_windows().map_err(|_| "无法识别本次登录窗口")?;
-    let dir = super::profile_dir(&profile)?;
-    launch(&chrome, &profile, &marked_url)?;
+    let dir = super::profile_dir(super::super::AR, &profile)?;
+    launch(&chrome, super::super::AR, &profile, &marked_url)?;
     with_automation(|automation| {
         let mut deadline = Instant::now() + Duration::from_secs(300);
         let mut bound: Option<ConnectionWindow> = None;
@@ -302,7 +302,7 @@ fn connect_account(
 
 fn personal_address(address: &str) -> bool {
     url::Url::parse(address)
-        .is_ok_and(|url| super::super::site_url(address) && url.path() == "/console/personal")
+        .is_ok_and(|url| super::super::AR.owns(address) && url.path() == "/console/personal")
 }
 
 fn console_page(

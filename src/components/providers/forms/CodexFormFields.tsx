@@ -85,6 +85,7 @@ import {
   type DirectModeFormatNotice,
 } from "./shared";
 import { XaiOAuthSection } from "./XaiOAuthSection";
+import { RelayAccountBinding, isRelayAccountKey } from "./RelayAccountBinding";
 import {
   copilotGetModels,
   copilotGetModelsForAccount,
@@ -2092,38 +2093,17 @@ export function CodexFormFields({
     </>
   );
 
-  const accountKeyRef = "ccswitch-agentrouter-active";
-  const boundAgentRouter = codexApiKey === accountKeyRef;
-  const canBindAgentRouter =
-    appId === "codex" &&
-    variant === "stack" &&
-    isWindows() &&
-    /^https:\/\/agentrouter\.org(?::443)?(?:\/|$)/i.test(codexBaseUrl.trim());
+  const boundRelayAccount = isRelayAccountKey(codexApiKey);
   const apiKeySection = (
     <>
-      {(canBindAgentRouter || boundAgentRouter) && (
-        <div className="space-y-1 text-body">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={boundAgentRouter}
-              disabled={!boundAgentRouter && !canBindAgentRouter}
-              onChange={(event) =>
-                onApiKeyChange(event.target.checked ? accountKeyRef : "")
-              }
-            />
-            按账号余额自动切换 AgentRouter 账号
-          </label>
-          {boundAgentRouter && (
-            <p className="text-caption text-fg-2">
-              可在「授权中心 → AgentRouter」选择账号和 Key、调整余额阈值。绑定在
-              CC Switch 聚合或路由转发时生效。
-            </p>
-          )}
-        </div>
-      )}
+      <RelayAccountBinding
+        apiKey={codexApiKey}
+        baseUrl={codexBaseUrl}
+        available={appId === "codex" && variant === "stack" && isWindows()}
+        onApiKeyChange={onApiKeyChange}
+      />
       {/* Codex API Key 输入框（托管 OAuth 预设无需 Key） */}
-      {!boundAgentRouter &&
+      {!boundRelayAccount &&
         !isCopilotPreset &&
         !isCodexOauthPreset &&
         !isXaiOauthPreset && (

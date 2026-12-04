@@ -40,8 +40,64 @@ impl LoginProvider {
     }
 }
 
-pub const ACTIVE_KEY: &str = "ccswitch-agentrouter-active";
-const SITE: &str = "https://agentrouter.org";
+/// The relay sites whose accounts are managed here. They run the same console API.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Site {
+    #[default]
+    AgentRouter,
+    AnyRouter,
+}
+
+impl Site {
+    const ALL: [Self; 2] = [Self::AgentRouter, Self::AnyRouter];
+
+    /// The provider API key placeholder which selects the active account of a site.
+    pub fn from_active_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|site| site.active_key() == key)
+    }
+
+    pub fn active_key(self) -> &'static str {
+        match self {
+            Self::AgentRouter => "ccswitch-agentrouter-active",
+            Self::AnyRouter => "ccswitch-anyrouter-active",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::AgentRouter => "AgentRouter",
+            Self::AnyRouter => "AnyRouter",
+        }
+    }
+
+    // Names the local data directory and the Credential Manager entries.
+    fn slug(self) -> &'static str {
+        match self {
+            Self::AgentRouter => "agentrouter",
+            Self::AnyRouter => "anyrouter",
+        }
+    }
+
+    fn origin(self) -> &'static str {
+        match self {
+            Self::AgentRouter => "https://agentrouter.org",
+            Self::AnyRouter => "https://anyrouter.top",
+        }
+    }
+
+    pub fn owns(self, raw: &str) -> bool {
+        url::Url::parse(raw).is_ok_and(|u| {
+            u.origin().ascii_serialization() == self.origin()
+                && u.username().is_empty()
+                && u.password().is_none()
+        })
+    }
+}
+
+// Browser automation and scheduled renewal exist for AgentRouter only.
+#[cfg(windows)]
+const AR: Site = Site::AgentRouter;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Account {
@@ -75,6 +131,7 @@ impl Accounts {
 }
 
 pub(crate) struct AccountRoute {
+    pub site: Site,
     pub account_id: i64,
     pub key: String,
 }
@@ -85,19 +142,19 @@ static CHROME_LOGIN_LOCK: Mutex<()> = Mutex::const_new(());
 #[cfg(windows)]
 static TOKEN_RENEWAL_LOCK: Mutex<()> = Mutex::const_new(());
 
-fn local_dir() -> Result<PathBuf, String> {
+fn local_dir(site: Site) -> Result<PathBuf, String> {
     Ok(dirs::data_local_dir()
         .ok_or("找不到本机数据目录")?
         .join("com.ccswitch.desktop")
-        .join("agentrouter"))
+        .join(site.slug()))
 }
 
-fn store_path() -> Result<PathBuf, String> {
-    Ok(local_dir()?.join("accounts.json"))
+fn store_path(site: Site) -> Result<PathBuf, String> {
+    Ok(local_dir(site)?.join("accounts.json"))
 }
 
-fn read() -> Result<Accounts, String> {
-    let path = store_path()?;
+fn read(site: Site) -> Result<Accounts, String> {
+    let path = store_path(site)?;
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Accounts::default()),
@@ -105,19 +162,19 @@ fn read() -> Result<Accounts, String> {
     }
 }
 
-fn save(state: &Accounts) -> Result<(), String> {
-    crate::config::write_json_file_private(&store_path()?, state).map_err(|e| e.to_string())
+fn save(site: Site, state: &Accounts) -> Result<(), String> {
+    crate::config::write_json_file_private(&store_path(site)?, state).map_err(|e| e.to_string())
 }
 
 #[cfg(windows)]
-fn credential_target(id: i64) -> String {
-    format!("cc-switch-agentrouter:{id}")
+fn credential_target(site: Site, id: i64) -> String {
+    format!("cc-switch-{}:{id}", site.slug())
 }
 
 #[cfg(windows)]
-fn credential(id: i64, change: Option<Option<&str>>) -> Result<String, String> {
+fn credential(site: Site, id: i64, change: Option<Option<&str>>) -> Result<String, String> {
     use crate::services::skill_repo_tokens::wincred;
-    let target = credential_target(id);
+    let target = credential_target(site, id);
     match change {
         Some(Some(token)) => wincred::write(&target, &id.to_string(), token).map(|_| String::new()),
         Some(None) => wincred::delete(&target).map(|_| String::new()),
@@ -128,8 +185,8 @@ fn credential(id: i64, change: Option<Option<&str>>) -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-fn credential(_: i64, _: Option<Option<&str>>) -> Result<String, String> {
-    Err("此版本的 AgentRouter 账号管理需要 Windows".into())
+fn credential(_: Site, _: i64, _: Option<Option<&str>>) -> Result<String, String> {
+    Err("此版本的账号管理需要 Windows".into())
 }
 
 #[cfg(windows)]
@@ -195,7 +252,7 @@ fn stored_credentials(
 
 #[cfg(windows)]
 fn check_auto_connection(ticket: Uuid, id: Option<i64>) -> Result<(), String> {
-    let state = read()?;
+    let state = read(AR)?;
     chrome_login::verify_pending_account(
         ticket,
         state.pending_chrome,
@@ -210,18 +267,18 @@ fn clear_pending_credentials(ticket: Uuid) {
     }
 }
 
-async fn account_user(id: i64, token: &str) -> Result<Value, String> {
-    let user = api(Method::GET, "/api/user/self", Some((id, token)), None).await?;
+async fn account_user(site: Site, id: i64, token: &str) -> Result<Value, String> {
+    let user = api(site, Method::GET, "/api/user/self", Some((id, token)), None).await?;
     if user["id"].as_i64() != Some(id) {
         return Err("系统令牌与用户 ID 不匹配".into());
     }
     Ok(user)
 }
 
-async fn balance(id: i64, token: &str) -> Result<(String, f64), String> {
+async fn balance(site: Site, id: i64, token: &str) -> Result<(String, f64), String> {
     let (user, status) = tokio::try_join!(
-        account_user(id, token),
-        api(Method::GET, "/api/status", None, None)
+        account_user(site, id, token),
+        api(site, Method::GET, "/api/status", None, None)
     )?;
     let unit = status["quota_per_unit"]
         .as_f64()
@@ -229,10 +286,7 @@ async fn balance(id: i64, token: &str) -> Result<(String, f64), String> {
         .ok_or("网站缺少额度单位")?;
     let value = user["quota"].as_f64().ok_or("网站缺少账号余额")? / unit;
     Ok((
-        user["username"]
-            .as_str()
-            .unwrap_or("AgentRouter")
-            .to_owned(),
+        user["username"].as_str().unwrap_or(site.label()).to_owned(),
         value,
     ))
 }
@@ -254,19 +308,42 @@ impl Key {
             && (self.expired_time == -1 || self.expired_time > chrono::Utc::now().timestamp())
     }
     fn secret(&self) -> Result<String, String> {
-        let raw = self.key.trim().trim_start_matches("sk-");
-        if raw.is_empty() || raw.contains(['*', '•', '…']) {
-            return Err("站点未返回完整 API Key，可在官网令牌页核对".into());
-        }
-        Ok(format!("sk-{raw}"))
+        full_key(&self.key)
     }
 }
 
-async fn keys(id: i64, token: &str) -> Result<Vec<Key>, String> {
+fn full_key(raw: &str) -> Result<String, String> {
+    let raw = raw.trim().trim_start_matches("sk-");
+    if raw.is_empty() || raw.contains(['*', '•', '…']) {
+        return Err("站点未返回完整 API Key，可在官网令牌页核对".into());
+    }
+    Ok(format!("sk-{raw}"))
+}
+
+// AnyRouter masks the key in token details and serves it from its own endpoint.
+async fn key_secret(site: Site, id: i64, token: &str, key: &Key) -> Result<String, String> {
+    match key.secret() {
+        Err(_) if site == Site::AnyRouter => {
+            let data = api(
+                site,
+                Method::POST,
+                &format!("/api/token/{}/key", key.id),
+                Some((id, token)),
+                None,
+            )
+            .await?;
+            full_key(data.as_str().or_else(|| data["key"].as_str()).unwrap_or(""))
+        }
+        secret => secret,
+    }
+}
+
+async fn keys(site: Site, id: i64, token: &str) -> Result<Vec<Key>, String> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for page in 1..=1000 {
         let data = api(
+            site,
             Method::GET,
             &format!("/api/token/?p={page}&size=100"),
             Some((id, token)),
@@ -298,8 +375,9 @@ async fn keys(id: i64, token: &str) -> Result<Vec<Key>, String> {
     Err("令牌分页超过读取上限".into())
 }
 
-async fn key_by_id(id: i64, token: &str, key_id: i64) -> Result<Key, String> {
+async fn key_by_id(site: Site, id: i64, token: &str, key_id: i64) -> Result<Key, String> {
     let value = api(
+        site,
         Method::GET,
         &format!("/api/token/{key_id}"),
         Some((id, token)),
@@ -328,9 +406,12 @@ pub struct AccountList {
 }
 
 #[tauri::command]
-pub async fn agentrouter_accounts(window: tauri::WebviewWindow) -> Result<AccountList, String> {
+pub async fn agentrouter_accounts(
+    window: tauri::WebviewWindow,
+    site: Option<Site>,
+) -> Result<AccountList, String> {
     main_window(&window)?;
-    let state = read()?;
+    let state = read(site.unwrap_or_default())?;
     let named_logins = state
         .accounts
         .values()
@@ -382,8 +463,10 @@ fn installed_chrome() -> Option<PathBuf> {
 pub async fn agentrouter_login(
     window: tauri::WebviewWindow,
     id: Option<i64>,
+    site: Option<Site>,
 ) -> Result<Option<i64>, String> {
     main_window(&window)?;
+    let site = site.unwrap_or_default();
     #[cfg(windows)]
     {
         let _one = CHROME_LOGIN_LOCK
@@ -393,7 +476,7 @@ pub async fn agentrouter_login(
             .ok_or("找不到已安装的 Google Chrome，可点「用默认浏览器打开官网」继续。")?;
         let profile = {
             let _lock = ACCOUNTS_LOCK.lock().await;
-            let mut state = read()?;
+            let mut state = read(site)?;
             match id {
                 Some(id) => {
                     if !state.accounts.contains_key(&id) {
@@ -403,13 +486,14 @@ pub async fn agentrouter_login(
                 }
                 None => {
                     let ticket = *state.pending_chrome.get_or_insert_with(Uuid::new_v4);
-                    save(&state)?;
+                    save(site, &state)?;
                     ticket.to_string()
                 }
             }
         };
-        if id.is_some() {
-            chrome_login::open_personal(&chrome, &profile)?;
+        // AnyRouter accounts are associated by pasting the access token.
+        if id.is_some() || site != AR {
+            chrome_login::open_personal(&chrome, site, &profile)?;
             return Ok(None);
         }
         let ticket = Uuid::parse_str(&profile).map_err(|_| "待关联窗口标识无效")?;
@@ -429,14 +513,21 @@ pub async fn agentrouter_login(
         // Keep a generated token in secure storage if an API/WAF failure prevents
         // validation. Retrying uses it instead of rotating the website token again.
         pending_credentials(ticket, Some(Some(&credentials)))?;
-        let mut state = read()?;
-        import_account(&mut state, credentials.id, &credentials.token, Some(ticket)).await?;
+        let mut state = read(AR)?;
+        import_account(
+            AR,
+            &mut state,
+            credentials.id,
+            &credentials.token,
+            Some(ticket),
+        )
+        .await?;
         Ok(Some(credentials.id))
     }
     #[cfg(not(windows))]
     {
         let _ = id;
-        Err("请使用默认浏览器打开 AgentRouter 官网。".into())
+        Err(format!("请使用默认浏览器打开 {} 官网。", site.label()))
     }
 }
 
@@ -455,7 +546,7 @@ pub async fn agentrouter_start_claim_login(
         let chrome = installed_chrome().ok_or("找不到本机 Google Chrome")?;
         let (login, profile) = {
             let _lock = ACCOUNTS_LOCK.lock().await;
-            let mut state = read()?;
+            let mut state = read(AR)?;
             let account = state.accounts.get_mut(&id).ok_or("账号已移除")?;
             let resolved = LoginProvider::from_account_name(&account.name)
                 .or(login)
@@ -463,7 +554,7 @@ pub async fn agentrouter_start_claim_login(
                 .ok_or("请为此账号选择 GitHub 或 LinuxDO")?;
             if account.login != Some(resolved) {
                 account.login = Some(resolved);
-                save(&state)?;
+                save(AR, &state)?;
             }
             (resolved, state.chrome_profile(id))
         };
@@ -497,19 +588,19 @@ pub async fn agentrouter_get_token(
         let chrome = installed_chrome().ok_or("找不到本机 Google Chrome")?;
         let (profile, login) = {
             let _lock = ACCOUNTS_LOCK.lock().await;
-            let mut state = read()?;
+            let mut state = read(AR)?;
             let account = state.accounts.get_mut(&id).ok_or("账号已移除")?;
             let resolved = LoginProvider::from_account_name(&account.name)
                 .or(login)
                 .or(account.login)
                 .ok_or("请为此账号选择 GitHub 或 LinuxDO")?;
             account.login = Some(resolved);
-            save(&state)?;
+            save(AR, &state)?;
             (state.chrome_profile(id), resolved)
         };
         let expected_profile = profile.clone();
         let check_account = move |actual: Option<i64>| {
-            let state = read()?;
+            let state = read(AR)?;
             if !state.accounts.contains_key(&id) || state.chrome_profile(id) != expected_profile {
                 return Err("账号已移除或专用 Chrome 资料已变更，获取 token 已停止".into());
             }
@@ -522,10 +613,9 @@ pub async fn agentrouter_get_token(
         };
         check_account(None)?;
         let mut saved_credentials = browser_credentials(id, None)?;
-        if saved_credentials
-            .as_ref()
-            .is_some_and(|saved| credential(id, None).is_ok_and(|current| current == saved.token))
-        {
+        if saved_credentials.as_ref().is_some_and(|saved| {
+            credential(AR, id, None).is_ok_and(|current| current == saved.token)
+        }) {
             browser_credentials(id, Some(None))?;
             saved_credentials = None;
         }
@@ -548,13 +638,13 @@ pub async fn agentrouter_get_token(
             }
         };
         let _lock = ACCOUNTS_LOCK.lock().await;
-        let mut state = read()?;
+        let mut state = read(AR)?;
         if !state.accounts.contains_key(&id) || state.chrome_profile(id) != profile {
             return Err("账号已移除或专用 Chrome 资料已变更，获取 token 已停止".into());
         }
         // Retry validation/storage with the same generated token if the network is unavailable.
         browser_credentials(id, Some(Some(&credentials)))?;
-        import_account(&mut state, id, &credentials.token, None)
+        import_account(AR, &mut state, id, &credentials.token, None)
             .await
             .map_err(|error| format!("新 token 已安全暂存，核对或保存未完成：{error}。可再次点击「获取 token」重试保存。"))?;
         if browser_credentials(id, Some(None)).is_err() {
@@ -593,6 +683,7 @@ fn validate_token(token: &str) -> Result<(), String> {
 }
 
 async fn import_account(
+    site: Site,
     state: &mut Accounts,
     id: i64,
     token: &str,
@@ -612,7 +703,7 @@ async fn import_account(
             return Err("此 Chrome 登录窗口已关联或已放弃，请重新打开登录窗口".into());
         }
     }
-    let (name, balance) = balance(id, token).await?;
+    let (name, balance) = balance(site, id, token).await?;
     let previous = state.accounts.get(&id);
     let account = Account {
         id,
@@ -623,33 +714,33 @@ async fn import_account(
         login: previous.and_then(|a| a.login),
     };
     #[cfg(windows)]
-    let old = crate::services::skill_repo_tokens::wincred::read(&credential_target(id))
+    let old = crate::services::skill_repo_tokens::wincred::read(&credential_target(site, id))
         .map_err(|e| e.to_string())?;
     #[cfg(not(windows))]
     let old: Option<String> = None;
     // Reimporting the same token must not postpone its scheduled renewal.
     let credential_changed = old.as_deref() != Some(token);
     if credential_changed {
-        credential(id, Some(Some(token)))?;
+        credential(site, id, Some(Some(token)))?;
     }
     state.accounts.insert(id, account);
     if let Some(ticket) = ticket {
         state.chrome_profiles.insert(id, ticket);
         state.pending_chrome = None;
     }
-    if let Err(e) = save(state) {
+    if let Err(e) = save(site, state) {
         if credential_changed {
-            credential(id, Some(old.as_deref()))?;
+            credential(site, id, Some(old.as_deref()))?;
         }
         return Err(e);
     }
     if let Some(account) = state.accounts.get(&id) {
-        if let Err(error) = prepare_local_route(account, token).await {
-            log::warn!("AgentRouter #{id} 无法准备已绑定的 Key: {error}");
+        if let Err(error) = prepare_local_route(site, account, token).await {
+            log::warn!("{} #{id} 无法准备已绑定的 Key: {error}", site.label());
         }
     }
     #[cfg(windows)]
-    if let Some(ticket) = ticket {
+    if let Some(ticket) = ticket.filter(|_| site == AR) {
         clear_pending_credentials(ticket);
     }
     Ok(())
@@ -661,16 +752,19 @@ pub async fn agentrouter_finish_login(
     ticket: Uuid,
     token: String,
     id: Option<i64>,
+    site: Option<Site>,
 ) -> Result<i64, String> {
     main_window(&window)?;
+    let site = site.unwrap_or_default();
     validate_token(token.trim())?;
-    if read()?.pending_chrome != Some(ticket) {
+    if read(site)?.pending_chrome != Some(ticket) {
         return Err("待关联的 Chrome 窗口已变更".into());
     }
     #[cfg(windows)]
     {
         let id = match id {
             Some(id) => id,
+            None if site != AR => return Err("请填写个人设置页显示的用户 ID".into()),
             None => {
                 let chrome = installed_chrome().ok_or("找不到 Google Chrome")?;
                 tauri::async_runtime::spawn_blocking(move || {
@@ -681,8 +775,8 @@ pub async fn agentrouter_finish_login(
             }
         };
         let _lock = ACCOUNTS_LOCK.lock().await;
-        let mut state = read()?;
-        import_account(&mut state, id, token.trim(), Some(ticket)).await?;
+        let mut state = read(site)?;
+        import_account(site, &mut state, id, token.trim(), Some(ticket)).await?;
         Ok(id)
     }
     #[cfg(not(windows))]
@@ -696,13 +790,15 @@ pub async fn agentrouter_finish_login(
 pub async fn agentrouter_manage(
     window: tauri::WebviewWindow,
     action: Action,
+    site: Option<Site>,
 ) -> Result<Value, String> {
     main_window(&window)?;
+    let site = site.unwrap_or_default();
     let _lock = ACCOUNTS_LOCK.lock().await;
-    let mut state = read()?;
+    let mut state = read(site)?;
     match action {
         Action::Import { id, token } => {
-            import_account(&mut state, id, token.trim(), None).await?;
+            import_account(site, &mut state, id, token.trim(), None).await?;
             return Ok(Value::Null);
         }
         Action::AbandonLogin { ticket } => {
@@ -710,9 +806,11 @@ pub async fn agentrouter_manage(
                 return Err("待关联的窗口已变更".into());
             }
             state.pending_chrome = None;
-            save(&state)?;
+            save(site, &state)?;
             #[cfg(windows)]
-            clear_pending_credentials(ticket);
+            if site == AR {
+                clear_pending_credentials(ticket);
+            }
             return Ok(Value::Null);
         }
         Action::Remove { id } => {
@@ -723,11 +821,13 @@ pub async fn agentrouter_manage(
             if state.active == Some(id) {
                 state.active = None;
             }
-            save(&state)?;
-            delete_local_key(id, key_id);
-            credential(id, Some(None))?;
+            save(site, &state)?;
+            delete_local_key(site, id, key_id);
+            credential(site, id, Some(None))?;
             #[cfg(windows)]
-            browser_credentials(id, Some(None))?;
+            if site == AR {
+                browser_credentials(id, Some(None))?;
+            }
             return Ok(Value::Null);
         }
         Action::Unbind { id } => {
@@ -740,8 +840,8 @@ pub async fn agentrouter_manage(
             if state.active == Some(id) {
                 state.active = None;
             }
-            save(&state)?;
-            delete_local_key(id, key_id);
+            save(site, &state)?;
+            delete_local_key(site, id, key_id);
             return Ok(Value::Null);
         }
         op => {
@@ -757,27 +857,28 @@ pub async fn agentrouter_manage(
                 _ => unreachable!(),
             };
             let account = state.accounts.get_mut(&id).ok_or("账号已移除")?;
-            let token = credential(id, None)?;
+            let token = credential(site, id, None)?;
             match op {
                 Action::Refresh { .. } => {
-                    update_balance(account, &token).await?;
+                    update_balance(site, account, &token).await?;
                 }
                 Action::Keys { .. } => {
-                    let mut list = keys(id, &token).await?;
+                    let mut list = keys(site, id, &token).await?;
                     for key in &mut list {
                         key.key.clear();
                     }
                     return serde_json::to_value(list).map_err(|e| e.to_string());
                 }
                 Action::Reveal { key_id, .. } => {
-                    return Ok(json!(key_by_id(id, &token, key_id).await?.secret()?));
+                    let key = key_by_id(site, id, &token, key_id).await?;
+                    return Ok(json!(key_secret(site, id, &token, &key).await?));
                 }
                 Action::Create { name, .. } => {
                     let name = name.trim();
                     if name.is_empty() || name.chars().count() > 30 {
                         return Err("Key 名称需为 1 至 30 个字符".into());
                     }
-                    api(Method::POST, "/api/token/", Some((id,&token)), Some(json!({
+                    api(site, Method::POST, "/api/token/", Some((id,&token)), Some(json!({
                         "name":name, "unlimited_quota":true, "remain_quota":0, "expired_time":-1,
                         "model_limits_enabled":false, "model_limits":"", "allow_ips":""
                     }))).await?;
@@ -788,6 +889,7 @@ pub async fn agentrouter_manage(
                         return Err("Key ID 无效".into());
                     }
                     api(
+                        site,
                         Method::DELETE,
                         &format!("/api/token/{key_id}/"),
                         Some((id, &token)),
@@ -799,49 +901,42 @@ pub async fn agentrouter_manage(
                         if state.active == Some(id) {
                             state.active = None;
                         }
-                        save(&state)?;
-                        delete_local_key(id, Some(key_id));
+                        save(site, &state)?;
+                        delete_local_key(site, id, Some(key_id));
                         return Ok(Value::Null);
                     }
-                    delete_local_key(id, Some(key_id));
+                    delete_local_key(site, id, Some(key_id));
                 }
                 Action::Select { key_id, .. } | Action::Bind { key_id, .. } => {
-                    let key = key_by_id(id, &token, key_id).await?;
+                    let key = key_by_id(site, id, &token, key_id).await?;
                     if !key.usable() {
                         return Err("所选 Key 已停用或过期".into());
                     }
                     if activate && state.active != Some(id) {
-                        update_balance(account, &token).await?;
+                        update_balance(site, account, &token).await?;
                     }
-                    store_local_key(id, &key)?;
+                    let secret = key_secret(site, id, &token, &key).await?;
+                    store_local_key(site, id, &key, secret)?;
                     let previous = account.key_id;
                     account.key_id = Some(key_id);
                     if activate || state.active.is_none() {
                         state.active = Some(id);
                     }
-                    if let Err(error) = save(&state) {
+                    if let Err(error) = save(site, &state) {
                         if previous != Some(key_id) {
-                            delete_local_key(id, Some(key_id));
+                            delete_local_key(site, id, Some(key_id));
                         }
                         return Err(error);
                     }
-                    delete_local_key(id, previous.filter(|&bound| bound != key_id));
+                    delete_local_key(site, id, previous.filter(|&bound| bound != key_id));
                     return Ok(Value::Null);
                 }
                 _ => unreachable!(),
             }
         }
     }
-    save(&state)?;
+    save(site, &state)?;
     Ok(Value::Null)
-}
-
-pub fn site_url(raw: &str) -> bool {
-    url::Url::parse(raw).is_ok_and(|u| {
-        u.origin().ascii_serialization() == SITE
-            && u.username().is_empty()
-            && u.password().is_none()
-    })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -851,14 +946,14 @@ struct LocalKey {
 }
 
 #[cfg(windows)]
-fn model_key_target(id: i64, key_id: i64) -> String {
-    format!("cc-switch-agentrouter-model-key:{id}:{key_id}")
+fn model_key_target(site: Site, id: i64, key_id: i64) -> String {
+    format!("cc-switch-{}-model-key:{id}:{key_id}", site.slug())
 }
 
 #[cfg(windows)]
-fn read_local_key(id: i64, key_id: i64) -> Result<Option<LocalKey>, String> {
+fn read_local_key(site: Site, id: i64, key_id: i64) -> Result<Option<LocalKey>, String> {
     use crate::services::skill_repo_tokens::wincred;
-    wincred::read(&model_key_target(id, key_id))
+    wincred::read(&model_key_target(site, id, key_id))
         .map_err(|error| error.to_string())?
         .map(|value| {
             serde_json::from_str(&value).map_err(|_| "本地 Key 无法读取，请重新绑定".into())
@@ -867,56 +962,58 @@ fn read_local_key(id: i64, key_id: i64) -> Result<Option<LocalKey>, String> {
 }
 
 #[cfg(not(windows))]
-fn read_local_key(_: i64, _: i64) -> Result<Option<LocalKey>, String> {
+fn read_local_key(_: Site, _: i64, _: i64) -> Result<Option<LocalKey>, String> {
     Ok(None)
 }
 
 #[cfg(windows)]
-fn store_local_key(id: i64, key: &Key) -> Result<AccountRoute, String> {
+fn store_local_key(site: Site, id: i64, key: &Key, secret: String) -> Result<AccountRoute, String> {
     use crate::services::skill_repo_tokens::wincred;
     if !key.usable() {
         return Err("已绑定的 Key 已停用或过期，请在授权中心重新绑定".into());
     }
     let stored = LocalKey {
-        secret: key.secret()?,
+        secret,
         expired_time: key.expired_time,
     };
     let value = serde_json::to_string(&stored).map_err(|_| "无法保存本地 Key")?;
-    wincred::write(&model_key_target(id, key.id), &id.to_string(), &value)
+    wincred::write(&model_key_target(site, id, key.id), &id.to_string(), &value)
         .map_err(|error| error.to_string())?;
     Ok(AccountRoute {
+        site,
         account_id: id,
         key: stored.secret,
     })
 }
 
 #[cfg(not(windows))]
-fn store_local_key(_: i64, _: &Key) -> Result<AccountRoute, String> {
-    Err("此版本的 AgentRouter 账号管理需要 Windows".into())
+fn store_local_key(_: Site, _: i64, _: &Key, _: String) -> Result<AccountRoute, String> {
+    Err("此版本的账号管理需要 Windows".into())
 }
 
-fn delete_local_key(_id: i64, _key_id: Option<i64>) {
+fn delete_local_key(_site: Site, _id: i64, _key_id: Option<i64>) {
     #[cfg(windows)]
     if let Some(key_id) = _key_id {
-        if let Err(error) =
-            crate::services::skill_repo_tokens::wincred::delete(&model_key_target(_id, key_id))
-        {
-            log::warn!("AgentRouter #{} 的本地 Key 清理失败: {error}", _id);
+        if let Err(error) = crate::services::skill_repo_tokens::wincred::delete(&model_key_target(
+            _site, _id, key_id,
+        )) {
+            log::warn!("{} #{} 的本地 Key 清理失败: {error}", _site.label(), _id);
         }
     }
 }
 
-fn local_route(account: &Account) -> Result<Option<AccountRoute>, String> {
+fn local_route(site: Site, account: &Account) -> Result<Option<AccountRoute>, String> {
     let Some(key_id) = account.key_id else {
         return Ok(None);
     };
-    let Some(stored) = read_local_key(account.id, key_id)? else {
+    let Some(stored) = read_local_key(site, account.id, key_id)? else {
         return Ok(None);
     };
     if stored.expired_time != -1 && stored.expired_time <= chrono::Utc::now().timestamp() {
         return Err("已绑定的 Key 已过期，请在授权中心重新绑定".into());
     }
     Ok(Some(AccountRoute {
+        site,
         account_id: account.id,
         key: stored.secret,
     }))
@@ -930,33 +1027,36 @@ fn active_account(state: &Accounts) -> Option<&Account> {
 }
 
 async fn prepare_local_route(
+    site: Site,
     account: &Account,
     token: &str,
 ) -> Result<Option<AccountRoute>, String> {
-    match (local_route(account)?, account.key_id) {
+    match (local_route(site, account)?, account.key_id) {
         (None, Some(key_id)) => {
-            let key = key_by_id(account.id, token, key_id).await?;
-            store_local_key(account.id, &key).map(Some)
+            let key = key_by_id(site, account.id, token, key_id).await?;
+            let secret = key_secret(site, account.id, token, &key).await?;
+            store_local_key(site, account.id, &key, secret).map(Some)
         }
         (route, _) => Ok(route),
     }
 }
 
-async fn update_balance(account: &mut Account, token: &str) -> Result<(), String> {
-    (account.name, account.balance) = balance(account.id, token).await?;
+async fn update_balance(site: Site, account: &mut Account, token: &str) -> Result<(), String> {
+    (account.name, account.balance) = balance(site, account.id, token).await?;
     account.updated = chrono::Utc::now().timestamp();
     Ok(())
 }
 
 pub(crate) async fn switch_after_quota(
+    site: Site,
     tried: &HashSet<i64>,
 ) -> Result<Option<AccountRoute>, String> {
     let _lock = ACCOUNTS_LOCK.lock().await;
-    let mut state = read()?;
+    let mut state = read(site)?;
     // Another request or a manual switch may already have picked a usable route.
     if let Some(active) = active_account(&state) {
         if !tried.contains(&active.id) {
-            if let Ok(Some(route)) = local_route(active) {
+            if let Ok(Some(route)) = local_route(site, active) {
                 return Ok(Some(route));
             }
         }
@@ -966,29 +1066,29 @@ pub(crate) async fn switch_after_quota(
         if tried.contains(&account.id) || account.key_id.is_none() {
             continue;
         }
-        match load_candidate(account).await {
+        match load_candidate(site, account).await {
             Ok(Some(route)) => {
                 selected = Some(route);
                 break;
             }
             Ok(None) => {}
-            Err(error) => log::warn!("AgentRouter #{} 无法接替请求: {error}", account.id),
+            Err(error) => log::warn!("{} #{} 无法接替请求: {error}", site.label(), account.id),
         }
     }
     if let Some(route) = &selected {
         state.active = Some(route.account_id);
     }
-    save(&state)?;
+    save(site, &state)?;
     Ok(selected)
 }
 
-async fn load_candidate(account: &mut Account) -> Result<Option<AccountRoute>, String> {
-    let token = credential(account.id, None)?;
-    update_balance(account, &token).await?;
+async fn load_candidate(site: Site, account: &mut Account) -> Result<Option<AccountRoute>, String> {
+    let token = credential(site, account.id, None)?;
+    update_balance(site, account, &token).await?;
     if account.balance <= 0. {
         return Ok(None);
     }
-    prepare_local_route(account, &token).await
+    prepare_local_route(site, account, &token).await
 }
 
 #[cfg(windows)]
@@ -1004,42 +1104,45 @@ fn selected_account(state: &Accounts) -> Option<&Account> {
 #[cfg(windows)]
 pub(crate) async fn prepare_active_key() {
     let _lock = ACCOUNTS_LOCK.lock().await;
-    let result = async {
-        let state = read()?;
-        if let Some(account) = selected_account(&state) {
-            if local_route(account)?.is_none() {
-                let token = credential(account.id, None)?;
-                prepare_local_route(account, &token).await?;
+    for site in Site::ALL {
+        let result = async {
+            let state = read(site)?;
+            if let Some(account) = selected_account(&state) {
+                if local_route(site, account)?.is_none() {
+                    let token = credential(site, account.id, None)?;
+                    prepare_local_route(site, account, &token).await?;
+                }
             }
+            Ok::<(), String>(())
         }
-        Ok::<(), String>(())
-    }
-    .await;
-    if let Err(error) = result {
-        log::warn!("AgentRouter 无法准备已绑定的 Key: {error}");
+        .await;
+        if let Err(error) = result {
+            log::warn!("{} 无法准备已绑定的 Key: {error}", site.label());
+        }
     }
 }
 
-pub async fn resolve(url: &str) -> Result<String, String> {
-    Ok(resolve_account(url).await?.key)
+pub async fn resolve(site: Site, url: &str) -> Result<String, String> {
+    Ok(resolve_account(site, url).await?.key)
 }
 
-pub(crate) async fn resolve_account(url: &str) -> Result<AccountRoute, String> {
-    if !site_url(url) {
-        return Err("AgentRouter 绑定仅可用于官网 HTTPS 地址".into());
+pub(crate) async fn resolve_account(site: Site, url: &str) -> Result<AccountRoute, String> {
+    let label = site.label();
+    if !site.owns(url) {
+        return Err(format!("{label} 绑定仅可用于官网 HTTPS 地址"));
     }
-    if let Some(account) = active_account(&read()?) {
-        if let Ok(Some(route)) = local_route(account) {
+    if let Some(account) = active_account(&read(site)?) {
+        if let Ok(Some(route)) = local_route(site, account) {
             return Ok(route);
         }
     }
     // Re-read if a concurrent rebind or an upgrade is preparing the local key.
     let _lock = ACCOUNTS_LOCK.lock().await;
-    let mut state = read()?;
+    let mut state = read(site)?;
     if let Some(account) = active_account(&state) {
-        return local_route(account)?.ok_or_else(|| {
+        return local_route(site, account)?.ok_or_else(|| {
             format!(
-                "AgentRouter #{} 的本地 Key 尚未准备好，请在授权中心重新绑定 Key。",
+                "{label} #{} 的本地 Key 尚未准备好，请在授权中心重新绑定 Key。",
                 account.id
             )
         });
@@ -1047,9 +1150,9 @@ pub(crate) async fn resolve_account(url: &str) -> Result<AccountRoute, String> {
     let route = state
         .accounts
         .values()
-        .find_map(|account| local_route(account).ok().flatten())
-        .ok_or("请在授权中心为至少一个 AgentRouter 账号绑定 Key")?;
+        .find_map(|account| local_route(site, account).ok().flatten())
+        .ok_or_else(|| format!("请在授权中心为至少一个 {label} 账号绑定 Key"))?;
     state.active = Some(route.account_id);
-    save(&state)?;
+    save(site, &state)?;
     Ok(route)
 }

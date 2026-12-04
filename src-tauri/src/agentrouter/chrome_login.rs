@@ -1,4 +1,4 @@
-use super::LoginProvider;
+use super::{LoginProvider, Site, AR};
 #[path = "chrome_connect.rs"]
 mod connect;
 pub(super) use connect::{connect_new_account, refresh_account_token, verify_pending_account};
@@ -48,7 +48,7 @@ fn check_profile_policy() -> Result<(), String> {
             match policy {
                 Ok(_) => {
                     return Err(
-                        "Chrome 管理策略指定了统一数据目录，无法隔离账号，本次未打开领取窗口。"
+                        "Chrome 管理策略指定了统一数据目录，无法隔离账号，本次未打开账号窗口。"
                             .into(),
                     )
                 }
@@ -62,9 +62,9 @@ fn check_profile_policy() -> Result<(), String> {
 
 // Only the foreground document for this one user-initiated navigation is eligible.
 // No callbacks, cookies, browser debugging ports or third-party pages are used.
-fn launch(chrome: &Path, profile: &str, url: &str) -> Result<(), String> {
+fn launch(chrome: &Path, site: Site, profile: &str, url: &str) -> Result<(), String> {
     check_profile_policy()?;
-    let profile_dir = profile_dir(profile)?;
+    let profile_dir = profile_dir(site, profile)?;
     fs::create_dir_all(&profile_dir).map_err(|e| format!("创建账号专用 Chrome 目录失败：{e}"))?;
     let mut data_arg = OsString::from("--user-data-dir=");
     data_arg.push(&profile_dir);
@@ -82,12 +82,19 @@ fn launch(chrome: &Path, profile: &str, url: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn profile_dir(profile: &str) -> Result<PathBuf, String> {
-    Ok(super::local_dir()?.join("chrome-profiles").join(profile))
+fn profile_dir(site: Site, profile: &str) -> Result<PathBuf, String> {
+    Ok(super::local_dir(site)?
+        .join("chrome-profiles")
+        .join(profile))
 }
 
-pub(super) fn open_personal(chrome: &Path, profile: &str) -> Result<(), String> {
-    launch(chrome, profile, "https://agentrouter.org/console/personal")
+pub(super) fn open_personal(chrome: &Path, site: Site, profile: &str) -> Result<(), String> {
+    launch(
+        chrome,
+        site,
+        profile,
+        &format!("{}/console/personal", site.origin()),
+    )
 }
 
 pub(super) fn open(chrome: PathBuf, profile: &str, provider: LoginProvider) -> Result<(), String> {
@@ -96,8 +103,8 @@ pub(super) fn open(chrome: PathBuf, profile: &str, provider: LoginProvider) -> R
         uuid::Uuid::new_v4()
     );
     let previous_windows = top_level_windows().ok();
-    let profile_dir = profile_dir(profile)?;
-    launch(&chrome, profile, &url)?;
+    let profile_dir = profile_dir(AR, profile)?;
+    launch(&chrome, AR, profile, &url)?;
     with_automation(|automation| {
         choose_provider(
             automation,
@@ -292,7 +299,7 @@ impl LogoutTab {
 
 fn is_agentrouter_console(address: &str) -> bool {
     url::Url::parse(address).is_ok_and(|u| {
-        super::site_url(address) && (u.path() == "/console" || u.path().starts_with("/console/"))
+        AR.owns(address) && (u.path() == "/console" || u.path().starts_with("/console/"))
     })
 }
 
@@ -546,7 +553,7 @@ pub(super) fn account_id(chrome: &Path, ticket: uuid::Uuid) -> Result<i64, Strin
         "https://agentrouter.org/console/personal?ccswitch_connect={}",
         uuid::Uuid::new_v4()
     );
-    launch(chrome, &ticket.to_string(), &url)?;
+    launch(chrome, AR, &ticket.to_string(), &url)?;
     with_automation(|automation| {
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {

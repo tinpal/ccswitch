@@ -38,6 +38,8 @@ import {
 import { CopilotAuthSection } from "./CopilotAuthSection";
 import { CodexOAuthSection } from "./CodexOAuthSection";
 import { XaiOAuthSection } from "./XaiOAuthSection";
+import { RelayAccountBinding, isRelayAccountKey } from "./RelayAccountBinding";
+import { isWindows } from "@/lib/platform";
 import {
   copilotGetModels,
   copilotGetModelsForAccount,
@@ -806,8 +808,16 @@ export function ClaudeFormFields({
 
   const apiKeySection = (
     <>
-      {/* API Key 输入框（非 OAuth 预设时显示） */}
       {shouldShowApiKey && !usesOAuth && (
+        <RelayAccountBinding
+          apiKey={apiKey}
+          baseUrl={baseUrl}
+          available={variant === "stack" && isWindows()}
+          onApiKeyChange={onApiKeyChange}
+        />
+      )}
+      {/* API Key 输入框（非 OAuth 预设时显示） */}
+      {shouldShowApiKey && !usesOAuth && !isRelayAccountKey(apiKey) && (
         <ApiKeySection
           value={apiKey}
           onChange={onApiKeyChange}

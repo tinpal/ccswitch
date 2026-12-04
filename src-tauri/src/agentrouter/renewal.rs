@@ -1,6 +1,6 @@
 use super::{
     browser_credentials, credential, credential_target, http_api::renew_access_token, read,
-    ACCOUNTS_LOCK, TOKEN_RENEWAL_LOCK,
+    ACCOUNTS_LOCK, AR, TOKEN_RENEWAL_LOCK,
 };
 use crate::services::skill_repo_tokens::wincred;
 use std::{collections::BTreeMap, future::Future, time::Duration};
@@ -23,7 +23,7 @@ pub(crate) fn start() {
         let mut next_request_at = None;
         loop {
             timer.tick().await;
-            let state = match read() {
+            let state = match read(AR) {
                 Ok(state) => state,
                 Err(error) => {
                     log::warn!("AgentRouter 无法检查系统访问令牌: {error}");
@@ -67,7 +67,7 @@ async fn check_account(
     pending: &mut BTreeMap<i64, PendingRenewal>,
     next_request_at: &mut Option<Instant>,
 ) -> Result<bool, String> {
-    let target = credential_target(id);
+    let target = credential_target(AR, id);
     let Some((old, last_written)) =
         wincred::read_with_last_written(&target).map_err(|error| error.to_string())?
     else {
@@ -87,7 +87,7 @@ async fn check_account(
         return Ok(false);
     };
     let _lock = ACCOUNTS_LOCK.lock().await;
-    if !read()?.accounts.contains_key(&id)
+    if !read(AR)?.accounts.contains_key(&id)
         || wincred::read(&target)
             .map_err(|error| error.to_string())?
             .as_deref()
@@ -114,7 +114,7 @@ async fn check_account(
 
     // Keep the received token for the next pass if Credential Manager is temporarily unavailable.
     // Issuing another token would lose the only valid credential.
-    credential(id, Some(Some(&pending[&id].replacement)))?;
+    credential(AR, id, Some(Some(&pending[&id].replacement)))?;
     pending.remove(&id);
     Ok(true)
 }

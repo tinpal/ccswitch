@@ -18,7 +18,10 @@ import type { AppId } from "@/lib/api/types";
 import { DEFAULT_VISIBLE_APPS, orderAppIds } from "@/config/appConfig";
 import { useSettingsQuery } from "@/lib/query";
 import { isWindows } from "@/lib/platform";
-import { AgentRouterAccounts } from "./auth/AgentRouterAccounts";
+import {
+  AgentRouterAccounts,
+  AnyRouterAccounts,
+} from "./auth/AgentRouterAccounts";
 
 interface AuthCenterPanelProps {
   authScrollTarget?: AuthCenterTarget | null;
@@ -86,6 +89,12 @@ const AUTH_CARDS: readonly AuthCard[] = [
     target: "agentrouter",
     apps: ["codex"],
     render: () => <AgentRouterAccounts />,
+    available: isWindows,
+  },
+  {
+    target: "anyrouter",
+    apps: ["claude", "codex"],
+    render: () => <AnyRouterAccounts />,
     available: isWindows,
   },
   {

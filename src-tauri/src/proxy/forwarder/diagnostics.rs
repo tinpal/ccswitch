@@ -27,9 +27,11 @@ pub(super) fn is_agentrouter_quota_error(error: &ProxyError) -> bool {
         .unwrap_or(body)
         .trim()
         .to_ascii_lowercase();
-    message
-        .strip_prefix("user quota is not enough")
-        .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with([' ', ',', ':', '.', '(']))
+    // AgentRouter answers in English, AnyRouter's newer console in Chinese.
+    ["user quota is not enough", "用户额度不足"]
+        .iter()
+        .filter_map(|prefix| message.strip_prefix(prefix))
+        .any(|suffix| suffix.is_empty() || suffix.starts_with([' ', ',', '，', ':', '.', '(']))
 }
 
 #[cfg(test)]
@@ -44,6 +46,10 @@ fn only_the_agentrouter_user_quota_error_switches_accounts() {
     assert!(is_agentrouter_quota_error(&upstream(
         403,
         r#"{"error":{"message":"User quota is not enough, remaining quota: 0"}}"#,
+    )));
+    assert!(is_agentrouter_quota_error(&upstream(
+        403,
+        r#"{"error":{"message":"用户额度不足, 剩余额度: 0"}}"#,
     )));
     assert!(!is_agentrouter_quota_error(&upstream(429, quota)));
     assert!(!is_agentrouter_quota_error(&upstream(

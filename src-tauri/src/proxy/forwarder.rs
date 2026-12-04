@@ -1576,7 +1576,9 @@ impl RequestForwarder {
             && (attempt
                 .adapter
                 .extract_auth(attempt.provider)
-                .is_some_and(|auth| auth.api_key == crate::agentrouter::ACTIVE_KEY)
+                .is_some_and(|auth| {
+                    crate::agentrouter::Site::from_active_key(&auth.api_key).is_some()
+                })
                 || attempt
                     .adapter
                     .extract_base_url(attempt.provider)
@@ -1628,10 +1630,12 @@ impl RequestForwarder {
             if !is_agentrouter_quota_error(error) || !tried.insert(route.account_id) {
                 return result;
             }
-            match crate::agentrouter::switch_after_quota(&tried).await {
+            let site = route.site;
+            match crate::agentrouter::switch_after_quota(site, &tried).await {
                 Ok(Some(next)) => {
                     log::info!(
-                        "AgentRouter #{} 额度不足，使用 #{} 重试",
+                        "{} #{} 额度不足，使用 #{} 重试",
+                        site.label(),
                         route.account_id,
                         next.account_id
                     );
@@ -1640,7 +1644,7 @@ impl RequestForwarder {
                 }
                 Ok(None) => return result,
                 Err(error) => {
-                    log::warn!("AgentRouter 切换账号失败: {error}");
+                    log::warn!("{} 切换账号失败: {error}", site.label());
                     return result;
                 }
             }
@@ -2605,15 +2609,10 @@ impl RequestForwarder {
         // 精确认证材料。实际日志永远不输出这些值。
         let mut log_secrets: Vec<String> = Vec::new();
         let mut auth_headers = if let Some(mut auth) = adapter.extract_auth(provider) {
-            if auth.api_key == crate::agentrouter::ACTIVE_KEY {
-                if !crate::agentrouter::site_url(&url) {
-                    return Err(ProxyError::AuthError(
-                        "AgentRouter 绑定仅可用于官网 HTTPS 地址".into(),
-                    ));
-                }
+            if let Some(site) = crate::agentrouter::Site::from_active_key(&auth.api_key) {
                 if agentrouter.is_none() {
                     *agentrouter = Some(
-                        crate::agentrouter::resolve_account(&url)
+                        crate::agentrouter::resolve_account(site, &url)
                             .await
                             .map_err(ProxyError::AuthError)?,
                     );

@@ -117,8 +117,10 @@ pub async fn fetch(
         .map_err(|_| "official_login_expired")?;
         headers.insert("authorization".into(), format!("Bearer {token}"));
     } else if let Some(mut auth) = adapter.extract_auth(&provider) {
-        if auth.api_key == crate::agentrouter::ACTIVE_KEY {
-            auth.api_key = crate::agentrouter::resolve(&base_url).await.map_err(|_| "authentication_error")?;
+        if let Some(site) = crate::agentrouter::Site::from_active_key(&auth.api_key) {
+            auth.api_key = crate::agentrouter::resolve(site, &base_url)
+                .await
+                .map_err(|_| "authentication_error")?;
         }
         for (name, value) in adapter
             .get_auth_headers(&auth)

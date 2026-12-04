@@ -18,6 +18,7 @@ export type CodexLoginMethod = "browser" | "device_code";
 export type ManagedLoginMethod = CodexLoginMethod | "copy_link";
 export type AuthCenterTarget =
   | "agentrouter"
+  | "anyrouter"
   | ManagedAuthProvider
   | "kimi_oauth"
   | "dsh_account";

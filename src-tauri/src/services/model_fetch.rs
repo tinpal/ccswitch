@@ -137,13 +137,15 @@ pub async fn fetch_models(
         build_models_url_candidates(base_url, is_full_url, models_url_override)?
     };
     let resolved;
-    let api_key = if api_key == crate::agentrouter::ACTIVE_KEY {
-        if candidates.iter().any(|url| !crate::agentrouter::site_url(url)) {
-            return Err("AgentRouter 模型地址必须位于官网".into());
+    let api_key = if let Some(site) = crate::agentrouter::Site::from_active_key(api_key) {
+        if candidates.iter().any(|url| !site.owns(url)) {
+            return Err(format!("{} 模型地址必须位于官网", site.label()));
         }
-        resolved = crate::agentrouter::resolve(base_url).await?;
+        resolved = crate::agentrouter::resolve(site, base_url).await?;
         resolved.as_str()
-    } else { api_key };
+    } else {
+        api_key
+    };
     let headers =
         build_model_fetch_headers(api_key, api_format, user_agent.as_ref(), request_headers)?;
     let mut last_err: Option<String> = None;
