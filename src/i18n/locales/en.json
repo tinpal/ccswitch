@@ -5715,10 +5715,10 @@
   "modelKeepAlive": {
     "sessionHeaderMode": "Session headers",
     "sessionHeaderModes": {
-      "preserve": "Keep original headers (normal mode)",
-      "strip_keep_alive": "Remove from keep-alive only (existing behavior)",
-      "reuse_keep_alive": "Reuse keep-alive session headers in conversations",
-      "strip_all": "Remove from keep-alive and conversations"
+      "preserve": "Leave unchanged",
+      "strip_keep_alive": "Remove from keep-alive only (default)",
+      "strip_all": "Remove from keep-alive and conversations",
+      "reuse_keep_alive": "Share one session across keep-alive and conversations"
     },
     "sessionHeaderHints": {
       "preserve": "Keep-alive and conversations use the session headers produced by their normal request flow.",

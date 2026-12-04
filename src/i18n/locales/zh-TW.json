@@ -5715,10 +5715,10 @@
   "modelKeepAlive": {
     "sessionHeaderMode": "工作階段請求標頭處理",
     "sessionHeaderModes": {
-      "preserve": "保持原樣（正常模式）",
-      "strip_keep_alive": "僅保活移除工作階段請求標頭（原有方式）",
-      "reuse_keep_alive": "一般對話沿用保活工作階段請求標頭",
-      "strip_all": "保活與一般對話均移除工作階段請求標頭"
+      "preserve": "不處理",
+      "strip_keep_alive": "僅保活移除（預設）",
+      "strip_all": "保活與對話均移除",
+      "reuse_keep_alive": "保活與對話共用同一工作階段"
     },
     "sessionHeaderHints": {
       "preserve": "保活與一般對話均使用一般請求流程產生的工作階段請求標頭。",

@@ -5715,10 +5715,10 @@
   "modelKeepAlive": {
     "sessionHeaderMode": "会话请求头处理",
     "sessionHeaderModes": {
-      "preserve": "保持原样（正常模式）",
-      "strip_keep_alive": "仅保活移除会话请求头（原有方式）",
-      "reuse_keep_alive": "正常对话复用保活会话请求头",
-      "strip_all": "保活和正常对话均移除会话请求头"
+      "preserve": "不处理",
+      "strip_keep_alive": "仅保活移除（默认）",
+      "strip_all": "保活和对话均移除",
+      "reuse_keep_alive": "保活和对话共用同一会话"
     },
     "sessionHeaderHints": {
       "preserve": "保活和正常对话均使用常规请求流程生成的会话请求头。",

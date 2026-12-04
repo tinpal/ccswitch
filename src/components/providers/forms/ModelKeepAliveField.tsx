@@ -136,8 +136,8 @@ export function ModelKeepAliveField({
                 [
                   "preserve",
                   "strip_keep_alive",
-                  "reuse_keep_alive",
                   "strip_all",
+                  "reuse_keep_alive",
                 ] as const
               ).map((mode) => (
                 <SelectItem key={mode} value={mode}>
