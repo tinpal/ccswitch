@@ -1,0 +1,58 @@
+name: Build macOS M1 DMG
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout v4.0.59
+        uses: actions/checkout@v6
+        with:
+          repository: tinpal/ccswitch
+          ref: v4.0.59
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        env:
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+        run: |
+          corepack enable
+          corepack install
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.95"
+          targets: aarch64-apple-darwin
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build macOS M1 DMG
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: |
+          pnpm tauri build --ci \
+            --target aarch64-apple-darwin \
+            --bundles dmg \
+            --config src-tauri/tauri.custom.bundle.json
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: CC-Switch-v4.0.59-macOS-M1
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
