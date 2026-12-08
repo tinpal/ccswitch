@@ -1,18 +1,36 @@
-> **Customized CC Switch 4.0.44 — tinpal/ccswitch**
->
-> This repository contains the customized source used for the Windows 4.0.44 build, based on `farion1231/cc-switch`.
-> Additions include model keep-alive using local clients or built-in fixed templates, aggregation retries, an independent upstream error history, and switchable fixed / exponential backoff with jitter.
-> Version 4.0.44 adds a per-model minimal prompt switch, enabled by default, and retains native Codex / Claude identity in minimal mode. Full mode keeps the selected native or fixed template's complete prompt.
-> Keep-alive also recognizes npm-installed Claude Code, including JavaScript entries launched with Node and native binaries inside the npm package.
-> When local Codex or Claude Code is not found, keep-alive automatically uses a built-in fixed request template. It switches back to the native template once the client is detected.
-> Aggregation retries recognize structured HTTP 200 errors with `no_capacity` or `too_many_requests`, plus the specific peak-load capacity message, before productive output begins.
-> Request logs show an actual-model badge from the log's `model` field, even when it matches the requested model. The primary name prefers `requestModel` and falls back to `model`.
-> Updated on 2026-11-28 to the official v4.0.44 release published on 2026-11-27, while preserving the custom features.
-> Foreground conversations pause keep-alive only for the same provider and resolved upstream model.
-> Antigravity defaults persist the native model setting. A dedicated agy launcher loads saved credentials and endpoints in ordinary terminals without affecting Gemini CLI.
-> Updated on 2026-11-29: Model checks combines local ModelTrace fingerprints and fixed-task performance tests with full client templates, timing metrics, official Codex / Claude login and model discovery. Both modes now reuse a session and cache key within each model run, while refreshing request identifiers. Fingerprints complete the first valid sample before parallel follow-ups. See [model check documentation](docs/model-probes-zh.md).
-> Updated on 2026-11-29: Codex supports Gemini Native generateContent upstreams through the local Responses bridge, including tools, JSON and SSE. Integrated on current main with the existing model checks and cache fixes.
-> See [定制功能与构建说明](CUSTOMIZATION.md) for configuration, build commands and provenance. The original upstream documentation follows.
+## CC Switch 定制版使用说明
+
+本说明适用于 **Claude Code 和 Codex**。使用本定制版的聚合重试和模型保活时，**必须启用聚合模式**，两个客户端需要分别配置。
+
+### 1. 切换到聚合模式
+
+在 CC Switch 左侧选择 **Claude Code** 或 **Codex**，打开顶部的「聚合」标签。配置供应商及其模型列表，将供应商加入聚合，然后点击「切换到聚合模式」并确认默认供应商。确认页面顶部显示「聚合」和当前默认供应商名称。
+
+### 2. 开启上游错误拦截
+
+点击聚合页面**右上角的滑杆图标「聚合设置」**。在「聚合模式自动重试」中，**必须打开「启用自动重试」**，再点击「保存重试设置」。开启后，CC Switch 会在开始输出前拦截并重试可恢复的上游错误，例如限流或服务繁忙。
+
+![Claude Code 的聚合页面。右上角的滑杆图标是「聚合设置」入口。](assets/screenshots/aggregation-settings-zh.png)
+
+### 3. 在模型列表按需开启保活
+
+编辑已加入聚合的供应商，在「模型列表」中找到要使用的模型。使用 Claude Code 或 Codex 的模型时，**必须在「保活设置」中将「会话请求头处理」设为「保活和对话均移除」**。上游资源紧张、需要排队时，打开对应模型的「保活」开关。
+
+推荐按下表填写保活参数，然后保存供应商。
+
+| 设置项 | 推荐值 |
+| --- | --- |
+| 失败重试模式 | 固定间隔 |
+| 保活间隔（秒） | 120 |
+| 失败重试间隔（秒） | 0 |
+| 请求超时（秒） | 120 |
+| 恢复并发数 | 4 |
+
+模型保活开启后会自动重试排队。**对应模型显示「保活中」就表示排队成功，可以在 Claude Code 或 Codex 中正常使用该模型。** 如果修改了 Codex 的聚合模型列表，彻底重启 Codex 后再选择模型。
+
+**建议仅在需要排队时开启保活，用完及时关闭**，避免持续占用上游资源，影响他人正常使用。
+
+[聚合模式图文指南](docs/guides/aggregation-mode-guide-zh.md) · [定制功能与构建说明](CUSTOMIZATION.md)
 
 <div align="center">
 
