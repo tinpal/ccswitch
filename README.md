@@ -42,6 +42,19 @@ Claude Code 或 Codex 长时间没有响应时，点击 CC Switch **左侧边栏
 - 如果错误详情提示连接失败或连接超时，先检查本机网络、代理和供应商地址。
 - 如果刷新后找不到对应记录，先确认聚合模式已生效、本地代理正在运行，并检查客户端是否连到了本地代理。
 
+### 5. 导入并绑定 AnyRouter 账号
+
+1. 点击 CC Switch 左侧边栏的钥匙图标进入「授权中心」。在 AnyRouter 卡片点击「添加账号」，选择「粘贴令牌」，按 `用户 ID,访问令牌` 的格式填写，每行一个账号，然后点击「导入并核对」。
+2. **导入后必须点击每个账号右侧的「管理」，再绑定 API Key。** 在「API Key」列表中选一把已启用的 Key，点击「绑定」，确认显示「已绑定」。如果没有可用的 Key，可以先点击「新建 Key」。
+
+   ![授权中心的 AnyRouter 账号列表，账号信息和余额已隐藏。右侧可添加账号或进入管理。](assets/screenshots/anyrouter-account-center-redacted-zh.png)
+
+3. 回到 Claude Code 或 Codex 的「聚合」页面，编辑使用 `anyrouter.top` 接口地址的 AnyRouter 供应商。勾选 **「按账号余额自动切换 AnyRouter 账号」**，然后点击「保存」。两个客户端都使用 AnyRouter 时，分别在各自的供应商设置中勾选。
+
+   ![Codex 聚合模式中的 AnyRouter 供应商设置，已勾选按账号余额自动切换。](assets/screenshots/anyrouter-balance-switch-zh.png)
+
+保存后，聚合请求使用当前账号绑定的 API Key。上游返回账号额度不足时，CC Switch 会查找有余额且已绑定 Key 的候选账号，切换后重试当前请求。
+
 [聚合模式图文指南](docs/guides/aggregation-mode-guide-zh.md) · [定制功能与构建说明](CUSTOMIZATION.md)
 
 <div align="center">
